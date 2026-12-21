@@ -13,9 +13,26 @@ EngineState::EngineState(Platform p) : platform(p), config(defaultConfig(p)) {
   updateOutput();
 }
 
-void EngineState::applyConfig() { pointers.configure(config.velocityWindow, config.velocityStaleTime); }
+void EngineState::applyConfig() {
+  pointers.configure(config.velocityWindow, config.velocityStaleTime);
+  pager.configure(config);
+  updateLayout();
+}
+
+void EngineState::updateLayout() {
+  pager.setLayout(viewport.width + static_cast<float>(config.pageGap), itemCount(), rtl);
+}
 
 int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }
+
+int32_t EngineState::currentIndex() const { return pager.index(); }
+
+void EngineState::stepPager(double time) {
+  if (pager.step(time) && pager.index() != settledIndex) {
+    settledIndex = pager.index();
+    emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+  }
+}
 
 FitInfo EngineState::fitFor(int32_t i) const {
   const Size size = i >= 0 && i < itemCount() ? items[static_cast<size_t>(i)].size : Size{0, 0};
@@ -40,17 +57,18 @@ void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, f
 
 bool EngineState::needsFrame() const {
   const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
-  return taps.pending || waitingForLongPress;
+  return taps.pending || waitingForLongPress || pager.animating();
 }
 
 void EngineState::updateOutput() {
   Output& o = output;
-  o.pagerPosition = static_cast<float>(index);
-  o.currentIndex = index;
+  o.pagerPosition = pager.position();
+  o.currentIndex = currentIndex();
   o.mountedCount = 0;
   if (itemCount() > 0) {
-    const int32_t first = std::max(0, index - 1);
-    const int32_t last = std::min(itemCount() - 1, index + 1);
+    const int32_t center = std::clamp(static_cast<int32_t>(std::lround(pager.position())), 0, itemCount() - 1);
+    const int32_t first = std::max(0, center - 1);
+    const int32_t last = std::min(itemCount() - 1, center + 1);
     for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
   }
   o.dismissProgress = 0;
@@ -61,7 +79,7 @@ void EngineState::updateOutput() {
   o.transitionProgress = 0;
   o.clipRect = Rect{0, 0, 0, 0};
   o.cornerRadius = 0;
-  o.claim = gesture == Gesture::Claimed ? Claim::Claimed : Claim::Undecided;
+  o.claim = gesture == Gesture::Paging ? Claim::Claimed : Claim::Undecided;
   o.needsFrame = needsFrame() ? 1 : 0;
 }
 
@@ -142,17 +160,23 @@ const Config& Engine::config() const { return state_->config; }
 void Engine::setViewport(Size size, Insets insets) {
   state_->viewport = size;
   state_->insets = insets;
+  state_->updateLayout();
   state_->updateOutput();
 }
 
-void Engine::setLayoutDirection(bool rtl) { state_->rtl = rtl; }
+void Engine::setLayoutDirection(bool rtl) {
+  state_->rtl = rtl;
+  state_->updateLayout();
+}
 
 void Engine::setReduceMotion(bool reduceMotion) { state_->reduceMotion = reduceMotion; }
 
 void Engine::setItems(int32_t count, int32_t index) {
   EngineState& s = *state_;
   s.items.resize(static_cast<size_t>(std::max(count, 0)));
-  s.index = s.itemCount() == 0 ? 0 : std::clamp(index, 0, s.itemCount() - 1);
+  s.updateLayout();
+  s.pager.goTo(index, false, s.lastTime);
+  s.settledIndex = s.pager.index();
   s.updateOutput();
 }
 
@@ -191,6 +215,7 @@ bool Engine::frame(double time) {
   EngineState& s = *state_;
   if (std::isfinite(time)) s.lastTime = time;
   s.processTimers(s.lastTime);
+  s.stepPager(s.lastTime);
   s.updateOutput();
   return s.needsFrame();
 }

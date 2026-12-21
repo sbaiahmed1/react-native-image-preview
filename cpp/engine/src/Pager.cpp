@@ -1,0 +1,142 @@
+#include "Pager.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Physics.h"
+
+namespace imagepreview {
+
+void Pager::configure(const Config& c) {
+  commitFraction_ = c.pagerCommitFraction;
+  commitVelocity_ = c.pagerCommitVelocity;
+  response_ = c.pagerSpringResponse;
+  rubberConstant_ = c.rubberBandConstant;
+}
+
+void Pager::setLayout(float stride, int32_t count, bool rtl) {
+  stride_ = std::max(0.0f, stride);
+  count_ = std::max(0, count);
+  rtl_ = rtl;
+  const int32_t last = std::max(0, count_ - 1);
+  if (target_ > last) {
+    target_ = last;
+    jumpToTarget();
+  }
+}
+
+double Pager::shown(double raw) const {
+  const double last = std::max(0, count_ - 1);
+  if (stride_ <= 0) return std::clamp(raw, 0.0, last);
+  if (raw < 0) return -rubberBand(-raw * stride_, stride_, rubberConstant_) / stride_;
+  if (raw > last) return last + rubberBand((raw - last) * stride_, stride_, rubberConstant_) / stride_;
+  return raw;
+}
+
+void Pager::beginDrag() {
+  animating_ = false;
+  frozen_ = false;
+  dragging_ = true;
+  base_ = target_;
+  dragStart_ = position_;
+  raw_ = position_;
+}
+
+void Pager::dragBy(float dx) {
+  if (!dragging_ || stride_ <= 0) return;
+  const double forward = rtl_ ? 1 : -1;
+  double raw = dragStart_ + forward * dx / stride_;
+  if (base_ - 1 >= 0) raw = std::max(raw, static_cast<double>(base_ - 1));
+  if (base_ + 1 <= count_ - 1) raw = std::min(raw, static_cast<double>(base_ + 1));
+  raw_ = raw;
+  position_ = shown(raw);
+}
+
+void Pager::rebase() {
+  if (!dragging_) return;
+  dragStart_ = raw_;
+}
+
+void Pager::release(float velocityX, double time) {
+  if (!dragging_) return;
+  dragging_ = false;
+  const double forwardVelocity = (rtl_ ? 1 : -1) * velocityX;
+  const double offset = position_ - base_;
+  int32_t target = base_;
+  if (std::abs(forwardVelocity) > commitVelocity_) {
+    target = base_ + (forwardVelocity > 0 ? 1 : -1);
+  } else if (offset > commitFraction_) {
+    target = base_ + 1;
+  } else if (offset < -commitFraction_) {
+    target = base_ - 1;
+  }
+  target = std::clamp(target, 0, std::max(0, count_ - 1));
+  const bool inRange = position_ >= 0 && position_ <= std::max(0, count_ - 1);
+  const double velocity = inRange && stride_ > 0 ? forwardVelocity / stride_ : 0;
+  settleTo(target, velocity, time);
+}
+
+void Pager::cancelDrag(double time) {
+  if (!dragging_) return;
+  dragging_ = false;
+  settleTo(base_, 0, time);
+}
+
+void Pager::goTo(int32_t index, bool animated, double time) {
+  const int32_t target = std::clamp(index, 0, std::max(0, count_ - 1));
+  dragging_ = false;
+  frozen_ = false;
+  if (animated) {
+    settleTo(target, animating_ ? velocityAt(time) : 0, time);
+  } else {
+    target_ = target;
+    jumpToTarget();
+  }
+}
+
+void Pager::jumpToTarget() {
+  position_ = target_;
+  raw_ = target_;
+  animating_ = false;
+  frozen_ = false;
+}
+
+void Pager::stop() {
+  if (!animating_) return;
+  animating_ = false;
+  frozen_ = true;
+}
+
+void Pager::resume(double time) {
+  if (!frozen_ || dragging_) return;
+  settleTo(target_, 0, time);
+}
+
+void Pager::settleTo(int32_t target, double velocity, double time) {
+  target_ = target;
+  frozen_ = false;
+  from_ = position_;
+  v0_ = velocity;
+  t0_ = time;
+  animating_ = true;
+}
+
+double Pager::velocityAt(double time) const {
+  return springVelocity(from_ - target_, v0_, std::max(0.0, time - t0_), response_, 1);
+}
+
+bool Pager::step(double time) {
+  if (!animating_) return false;
+  const double t = std::max(0.0, time - t0_);
+  const double x0 = from_ - target_;
+  const double amplitude = springAmplitude(x0, v0_, t, response_, 1) * stride_;
+  if (amplitude < kSettlePosition || stride_ <= 0) {
+    jumpToTarget();
+    return true;
+  }
+  position_ = target_ + springValue(x0, v0_, t, response_, 1);
+  raw_ = position_;
+  return false;
+}
+
+}  // namespace imagepreview

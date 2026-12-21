@@ -41,6 +41,7 @@ void EngineState::onDown(const PointerSample& s) {
     taps.multiTouch = true;
     return;
   }
+  interrupt(s.time);
   const Vec2 point{s.x, s.y};
   taps.secondTap = false;
   if (taps.pending) {
@@ -65,17 +66,55 @@ void EngineState::onMove(const PointerSample* samples, int32_t count) {
     taps.longPressArmed = false;
     decideClaim();
   }
+  if (gesture == Gesture::Paging) pager.dragBy(pointers.position(driverId).x - anchor.x);
 }
 
-void EngineState::decideClaim() { gesture = Gesture::Claimed; }
+void EngineState::decideClaim() {
+  if (pointers.count() != 1) {
+    gesture = Gesture::Passive;
+    return;
+  }
+  const int32_t id = pointers.idAt(0);
+  const Vec2 p = pointers.position(id);
+  const Vec2 d = pointers.downPosition(id);
+  if (std::abs(p.x - d.x) > std::abs(p.y - d.y)) {
+    startPaging(id);
+  } else {
+    gesture = Gesture::Passive;
+  }
+}
+
+void EngineState::startPaging(int32_t id) {
+  gesture = Gesture::Paging;
+  driverId = id;
+  anchor = pointers.downPosition(id);
+  pager.beginDrag();
+}
+
+void EngineState::interrupt(double time) {
+  stepPager(time);
+  pager.stop();
+}
 
 void EngineState::onUp(const PointerSample& s) {
   if (!pointers.tracked(s.id)) return;
   const bool tap = gesture == Gesture::Pending && !taps.multiTouch && pointers.maxTravel() < config.tapSlop;
   releaseVelocity = pointers.release(s, gestureSince);
-  if (pointers.count() > 0) return;
+  if (pointers.count() > 0) {
+    if (gesture == Gesture::Paging && s.id == driverId) {
+      driverId = pointers.idAt(0);
+      anchor = pointers.position(driverId);
+      pager.rebase();
+    }
+    return;
+  }
   if (tap) {
     onTap(s);
+  }
+  if (gesture == Gesture::Paging) {
+    pager.release(releaseVelocity.x, s.time);
+  } else {
+    pager.resume(s.time);
   }
   gesture = Gesture::None;
   taps.longPressArmed = false;
@@ -92,6 +131,11 @@ void EngineState::onTap(const PointerSample& s) {
 }
 
 void EngineState::onCancel() {
+  if (gesture == Gesture::Paging) {
+    pager.cancelDrag(lastTime);
+  } else {
+    pager.resume(lastTime);
+  }
   pointers.clear();
   gesture = Gesture::None;
   taps = TapState{};
@@ -106,15 +150,15 @@ void EngineState::processTimers(double time) {
     taps.longPressArmed = false;
     gesture = Gesture::LongPressed;
     const Vec2 p = pointers.position(pointers.idAt(0));
-    emit(EventType::LongPress, index, CloseReason::None, 0, p.x, p.y);
+    emit(EventType::LongPress, currentIndex(), CloseReason::None, 0, p.x, p.y);
   }
 }
 
 void EngineState::emitSingleTap() {
-  const Rect r = contentRect(index);
+  const Rect r = contentRect(currentIndex());
   const Vec2 p = taps.point;
   const bool inside = p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
-  emit(EventType::SingleTap, index, CloseReason::None, inside ? 1 : 0, p.x, p.y);
+  emit(EventType::SingleTap, currentIndex(), CloseReason::None, inside ? 1 : 0, p.x, p.y);
 }
 
 }  // namespace imagepreview

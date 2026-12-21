@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "Pager.h"
 #include "Pointers.h"
 #include "imagepreview/Engine.h"
 
@@ -18,8 +19,8 @@ struct Item {
 enum class Gesture {
   None,
   Pending,
-  Claimed,
   Passive,
+  Paging,
   LongPressed,
 };
 
@@ -42,7 +43,7 @@ struct EngineState {
   bool rtl = false;
   bool reduceMotion = false;
   std::vector<Item> items;
-  int32_t index = 0;
+  int32_t settledIndex = 0;
   Output output{};
   Event events[kMaxEvents]{};
   int32_t eventCount = 0;
@@ -53,11 +54,16 @@ struct EngineState {
   Gesture gesture = Gesture::None;
   double gestureSince = 0;
   TapState taps;
+  Pager pager;
+  int32_t driverId = -1;
+  Vec2 anchor{0, 0};
 
   explicit EngineState(Platform p);
 
   void applyConfig();
+  void updateLayout();
   int32_t itemCount() const;
+  int32_t currentIndex() const;
   FitInfo fitFor(int32_t i) const;
   PageTransform restingTransform(int32_t i) const;
   Rect contentRect(int32_t i) const;
@@ -73,6 +79,9 @@ struct EngineState {
   void onTap(const PointerSample& sample);
   void decideClaim();
   void processTimers(double time);
+  void interrupt(double time);
+  void stepPager(double time);
+  void startPaging(int32_t id);
   void emitSingleTap();
 };
 
