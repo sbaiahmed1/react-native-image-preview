@@ -29,6 +29,7 @@ enum class Gesture {
   Panning,
   OneFingerZoom,
   Dismissing,
+  Declined,
   Locked,
   LongPressed,
 };
@@ -146,6 +147,7 @@ struct EngineState {
   void stepDismiss(double time);
   void emitSingleTap(double time);
   void syncChrome(double time);
+  void onChildClaimed(bool claimed);
 };
 
 }  // namespace imagepreview

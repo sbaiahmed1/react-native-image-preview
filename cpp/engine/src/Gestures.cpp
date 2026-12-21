@@ -327,9 +327,23 @@ void EngineState::onTap(const PointerSample& s) {
     doubleTap(s.time);
     return;
   }
+  taps.point = taps.downPoint;
+  const int32_t i = currentIndex();
+  const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
+  if (!zoomable) {
+    emitSingleTap(s.time);
+    return;
+  }
   taps.pending = true;
   taps.upTime = s.time;
-  taps.point = taps.downPoint;
+}
+
+void EngineState::onChildClaimed(bool claimed) {
+  if (claimed && gesture == Gesture::Pending) {
+    gesture = Gesture::Declined;
+    taps.longPressArmed = false;
+  }
+  updateOutput();
 }
 
 void EngineState::onCancel() {

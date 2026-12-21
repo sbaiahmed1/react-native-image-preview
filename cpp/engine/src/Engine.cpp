@@ -411,7 +411,7 @@ void EngineState::updateOutput() {
   o.cornerRadius = pose.cornerRadius;
   const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning ||
                        gesture == Gesture::OneFingerZoom || gesture == Gesture::Dismissing;
-  o.claim = claimed ? Claim::Claimed : Claim::Undecided;
+  o.claim = claimed ? Claim::Claimed : gesture == Gesture::Declined ? Claim::Declined : Claim::Undecided;
   o.needsFrame = needsFrame() ? 1 : 0;
 }
 
@@ -518,7 +518,7 @@ void Engine::pointer(PointerPhase phase, const PointerSample* samples, int32_t c
   state_->onPointer(phase, samples, samples != nullptr ? std::max(count, 0) : 0);
 }
 
-void Engine::childClaimed(bool) {}
+void Engine::childClaimed(bool claimed) { state_->onChildClaimed(claimed); }
 
 void Engine::openFrom(const TriggerRect& trigger, double time) { state_->openFrom(trigger, time); }
 
