@@ -87,3 +87,6 @@ nitrogen/
 
 example/android
 example/ios
+
+# argent screen recordings
+.argent/
