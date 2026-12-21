@@ -18,6 +18,10 @@ constexpr double kFadeCloseDuration = 0.2;
 constexpr float kPlainOpenScale = 0.95f;
 // Predictive back fades the backdrop by this much at full progress.
 constexpr float kBackBackdropFade = 0.5f;
+// Zoom in and zoom out commands multiply or divide the scale by this step.
+constexpr float kZoomStep = 1.5f;
+// GoTo commands carry this flag in their argument to jump without animation.
+constexpr int32_t kGoToWithoutAnimation = 0x10000;
 
 }  // namespace
 
@@ -90,6 +94,52 @@ void EngineState::onViewport(Size size, Insets newInsets) {
   }
   if (closing) finishCloseNow = true;
   updateLayout();
+  updateOutput();
+}
+
+void EngineState::onCommand(Command command, int32_t argument, double time) {
+  if (inputLocked() || pointers.count() > 0) return;
+  if (std::isfinite(time)) lastTime = time;
+  const Vec2 center{viewport.width / 2, viewport.height / 2};
+  switch (command) {
+    case Command::Next:
+    case Command::Previous: {
+      const int32_t target = pager.index() + (command == Command::Next ? 1 : -1);
+      if (target >= 0 && target < itemCount()) pager.goTo(target, true, lastTime);
+      break;
+    }
+    case Command::GoTo: {
+      const bool animated = (argument & kGoToWithoutAnimation) == 0;
+      pager.goTo(argument & 0xFFFF, animated, lastTime);
+      if (!animated) settlePager();
+      break;
+    }
+    case Command::ZoomIn:
+    case Command::ZoomOut:
+      if (canZoom()) {
+        const float base = zoom.targetScale();
+        const float target = command == Command::ZoomIn ? base * kZoomStep : base / kZoomStep;
+        zoom.animateTo(std::clamp(target, 1.0f, std::max(1.0f, zoom.maxScale())), center, lastTime);
+      }
+      break;
+    case Command::ResetZoom:
+      if (canZoom()) zoom.animateTo(1, center, lastTime);
+      break;
+    case Command::Close:
+      requestClose(CloseReason::Command, Vec2{0, 0});
+      break;
+  }
+  updateOutput();
+}
+
+void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time) {
+  if (inputLocked() || pointers.count() > 0 || !canZoom()) return;
+  if (std::isfinite(time)) lastTime = time;
+  if (pinch) {
+    zoom.zoomAround(static_cast<float>(zoom.scale() * std::exp(-deltaY * config.wheelZoomRate)), Vec2{x, y});
+  } else if (!zoom.atFit()) {
+    zoom.scrollBy(Vec2{-deltaX, -deltaY});
+  }
   updateOutput();
 }
 
@@ -471,11 +521,15 @@ void Engine::setCloseTarget(const TriggerRect* target) {
   if (target != nullptr) state_->closeTarget = *target;
 }
 
-void Engine::command(Command, int32_t, double) {}
+void Engine::command(Command command, int32_t argument, double time) {
+  state_->onCommand(command, argument, time);
+}
 
 void Engine::back(BackPhase phase, float progress, double time) { state_->onBack(phase, progress, time); }
 
-void Engine::wheel(float, float, float, float, bool, double) {}
+void Engine::wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time) {
+  state_->onWheel(deltaX, deltaY, x, y, pinch, time);
+}
 
 bool Engine::frame(double time) {
   EngineState& s = *state_;

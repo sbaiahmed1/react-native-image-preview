@@ -108,6 +108,8 @@ struct EngineState {
   void finishClose();
   void onViewport(Size size, Insets insets);
   void onItems(int32_t count, int32_t index);
+  void onCommand(Command command, int32_t argument, double time);
+  void onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
   Rect contentRect(int32_t i) const;
   void emit(EventType type, int32_t index, CloseReason reason, float value, float x, float y);
   bool needsFrame() const;

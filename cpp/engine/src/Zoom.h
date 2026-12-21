@@ -35,6 +35,10 @@ class Zoom {
   bool settleIfNeeded(Vec2 focus, double time);
   // Animates to scale with the content point under focus staying there, clamped to the edges.
   void animateTo(float scale, Vec2 focus, double time);
+  // Sets the scale at once within the limits, keeping the content point under focus there.
+  void zoomAround(float scale, Vec2 focus);
+  // Moves the content by delta at once, kept within bounds.
+  void scrollBy(Vec2 delta);
   // Freezes any animation where its last step left it.
   void stop();
   void resetToFit();
@@ -42,6 +46,8 @@ class Zoom {
   bool step(double time);
 
   float scale() const { return static_cast<float>(scale_); }
+  // Where a running scale animation ends, or the scale itself.
+  float targetScale() const;
   Vec2 translate() const { return Vec2{static_cast<float>(tx_), static_cast<float>(ty_)}; }
   double rawScale() const { return raw_; }
   bool pinching() const { return pinching_; }

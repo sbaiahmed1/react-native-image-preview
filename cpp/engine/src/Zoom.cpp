@@ -294,6 +294,32 @@ void Zoom::startSprings(double scale, double tx, double ty, double scaleVelocity
   ySpring_ = Motion{Mode::Spring, ty_, ty, tyVelocity, time, 0, 0};
 }
 
+void Zoom::zoomAround(float scale, Vec2 focus) {
+  stop();
+  pinching_ = false;
+  panning_ = false;
+  const double px = (focus.x - tx_) / scale_;
+  const double py = (focus.y - ty_) / scale_;
+  scale_ = std::clamp(static_cast<double>(scale), 1.0, std::max(1.0, static_cast<double>(info_.maxScale)));
+  raw_ = scale_;
+  const Vec2 t = clampedTranslation(Vec2{static_cast<float>(focus.x - px * scale_), static_cast<float>(focus.y - py * scale_)},
+                                    this->scale(), info_.fit, viewport_);
+  tx_ = t.x;
+  ty_ = t.y;
+}
+
+void Zoom::scrollBy(Vec2 delta) {
+  stop();
+  const Vec2 t = clampedTranslation(Vec2{static_cast<float>(tx_ + delta.x), static_cast<float>(ty_ + delta.y)}, scale(),
+                                    info_.fit, viewport_);
+  tx_ = t.x;
+  ty_ = t.y;
+}
+
+float Zoom::targetScale() const {
+  return static_cast<float>(scaleSpring_.mode == Motion::Mode::Spring ? scaleSpring_.target : scale_);
+}
+
 void Zoom::stop() {
   scaleSpring_.mode = Motion::Mode::Idle;
   xSpring_.mode = Motion::Mode::Idle;
