@@ -1,0 +1,101 @@
+#pragma once
+
+#include "imagepreview/Engine.h"
+
+namespace imagepreview {
+
+// Zoom and pan of the current page: what the fingers ask for, what is shown with rubber band, and the animations back into bounds.
+class Zoom {
+ public:
+  void configure(const Config& config);
+  // Moves the zoom to another page at fit.
+  void setPage(int32_t page, const FitInfo& info, Size viewport);
+  // Takes a new fit or viewport for the same page, keeping the scale relative to fit.
+  void setLayout(const FitInfo& info, Size viewport);
+  int32_t page() const { return page_; }
+
+  // Starts a pinch with the content point under centroid pinned to the centroid.
+  void beginPinch(Vec2 centroid, float distance);
+  void pinchTo(Vec2 centroid, float distance, double time);
+  // Scale change per second over the last moments of the pinch.
+  double rawScaleVelocity(double time) const;
+
+  void beginPan(Vec2 finger);
+  // Follows the finger by delta points from where the pan began.
+  void panBy(Vec2 delta);
+
+  // Springs scale and translation into bounds around focus, carrying the scale velocity.
+  void settle(Vec2 focus, double scaleVelocity, double time);
+  // Animates to scale with the content point under focus staying there, clamped to the edges.
+  void animateTo(float scale, Vec2 focus, double time);
+  // Freezes any animation where its last step left it.
+  void stop();
+  void resetToFit();
+  // Advances to time and returns true when an animation came to rest during this step.
+  bool step(double time);
+
+  float scale() const { return static_cast<float>(scale_); }
+  Vec2 translate() const { return Vec2{static_cast<float>(tx_), static_cast<float>(ty_)}; }
+  double rawScale() const { return raw_; }
+  bool pinching() const { return pinching_; }
+  bool atFit() const;
+  bool animating() const;
+  float maxScale() const { return info_.maxScale; }
+  // Close progress from 0 to 1 while the scale is below fit.
+  float closeProgress() const;
+
+ private:
+  struct Spring {
+    bool active = false;
+    double from = 0;
+    double target = 0;
+    double v0 = 0;
+    double t0 = 0;
+  };
+
+  double shownScale(double raw) const;
+  double rawFromShown(double shown) const;
+  void bounds(double scale, double& loX, double& hiX, double& loY, double& hiY) const;
+  double shownAxis(double raw, double lo, double hi, double dimension) const;
+  double rawAxis(double shown, double lo, double hi, double dimension) const;
+  void startSprings(double scale, double tx, double ty, double scaleVelocity, double txVelocity, double tyVelocity,
+                    double time);
+  bool stepSpring(Spring& spring, double& value, double time, double threshold) const;
+
+  double response_ = 0.3;
+  double rubberConstant_ = 0.55;
+  double rubberLimit_ = 0.5;
+  double closeScale_ = 0.75;
+  double velocityWindow_ = 0.08;
+
+  int32_t page_ = -1;
+  FitInfo info_{Rect{0, 0, 0, 0}, 1, 1, 1};
+  Size viewport_{0, 0};
+
+  double scale_ = 1;
+  double raw_ = 1;
+  double tx_ = 0;
+  double ty_ = 0;
+
+  bool pinching_ = false;
+  double pinchStartRaw_ = 1;
+  double pinchStartDistance_ = 1;
+  Vec2 pinchContentPoint_{0, 0};
+  static constexpr int32_t kHistory = 32;
+  double historyTime_[kHistory]{};
+  double historyRaw_[kHistory]{};
+  int32_t historyHead_ = 0;
+  int32_t historySize_ = 0;
+
+  bool panning_ = false;
+  double panRawX_ = 0;
+  double panRawY_ = 0;
+
+  Spring scaleSpring_;
+  Spring xSpring_;
+  Spring ySpring_;
+  double settleProgress0_ = 0;
+  double settleScale0_ = 1;
+};
+
+}  // namespace imagepreview

@@ -16,11 +16,17 @@ EngineState::EngineState(Platform p) : platform(p), config(defaultConfig(p)) {
 void EngineState::applyConfig() {
   pointers.configure(config.velocityWindow, config.velocityStaleTime);
   pager.configure(config);
+  zoom.configure(config);
   updateLayout();
 }
 
 void EngineState::updateLayout() {
   pager.setLayout(viewport.width + static_cast<float>(config.pageGap), itemCount(), rtl);
+  if (zoom.page() != settledIndex) {
+    zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  } else {
+    zoom.setLayout(fitFor(settledIndex), viewport);
+  }
 }
 
 int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }
@@ -30,8 +36,13 @@ int32_t EngineState::currentIndex() const { return pager.index(); }
 void EngineState::stepPager(double time) {
   if (pager.step(time) && pager.index() != settledIndex) {
     settledIndex = pager.index();
+    zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
     emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
   }
+}
+
+void EngineState::stepZoom(double time) {
+  if (zoom.step(time)) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
 }
 
 FitInfo EngineState::fitFor(int32_t i) const {
@@ -40,6 +51,10 @@ FitInfo EngineState::fitFor(int32_t i) const {
 }
 
 PageTransform EngineState::restingTransform(int32_t i) const {
+  if (i == zoom.page()) {
+    const Vec2 t = zoom.translate();
+    return PageTransform{i, zoom.scale(), t.x, t.y};
+  }
   const Rect fit = fitFor(i).fit;
   return PageTransform{i, 1, fit.x, fit.y};
 }
@@ -57,7 +72,7 @@ void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, f
 
 bool EngineState::needsFrame() const {
   const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
-  return taps.pending || waitingForLongPress || pager.animating();
+  return taps.pending || waitingForLongPress || pager.animating() || zoom.animating();
 }
 
 void EngineState::updateOutput() {
@@ -71,7 +86,7 @@ void EngineState::updateOutput() {
     const int32_t last = std::min(itemCount() - 1, center + 1);
     for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
   }
-  o.dismissProgress = 0;
+  o.dismissProgress = zoom.closeProgress();
   o.backdropOpacity = 1;
   o.chromeVisibility = 1;
   o.contentOpacity = 1;
@@ -79,7 +94,8 @@ void EngineState::updateOutput() {
   o.transitionProgress = 0;
   o.clipRect = Rect{0, 0, 0, 0};
   o.cornerRadius = 0;
-  o.claim = gesture == Gesture::Paging ? Claim::Claimed : Claim::Undecided;
+  const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning;
+  o.claim = claimed ? Claim::Claimed : Claim::Undecided;
   o.needsFrame = needsFrame() ? 1 : 0;
 }
 
@@ -184,6 +200,7 @@ void Engine::setItemSize(int32_t index, Size size) {
   EngineState& s = *state_;
   if (index < 0 || index >= s.itemCount()) return;
   s.items[static_cast<size_t>(index)].size = size;
+  s.updateLayout();
   s.updateOutput();
 }
 
@@ -216,6 +233,7 @@ bool Engine::frame(double time) {
   if (std::isfinite(time)) s.lastTime = time;
   s.processTimers(s.lastTime);
   s.stepPager(s.lastTime);
+  s.stepZoom(s.lastTime);
   s.updateOutput();
   return s.needsFrame();
 }

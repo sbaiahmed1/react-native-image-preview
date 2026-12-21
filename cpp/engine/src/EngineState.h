@@ -4,6 +4,7 @@
 
 #include "Pager.h"
 #include "Pointers.h"
+#include "Zoom.h"
 #include "imagepreview/Engine.h"
 
 namespace imagepreview {
@@ -21,6 +22,9 @@ enum class Gesture {
   Pending,
   Passive,
   Paging,
+  Pinching,
+  Panning,
+  Locked,
   LongPressed,
 };
 
@@ -55,8 +59,10 @@ struct EngineState {
   double gestureSince = 0;
   TapState taps;
   Pager pager;
+  Zoom zoom;
   int32_t driverId = -1;
   Vec2 anchor{0, 0};
+  bool closing = false;
 
   explicit EngineState(Platform p);
 
@@ -81,7 +87,15 @@ struct EngineState {
   void processTimers(double time);
   void interrupt(double time);
   void stepPager(double time);
+  void stepZoom(double time);
   void startPaging(int32_t id);
+  bool pagerAtRest() const;
+  bool canZoom() const;
+  void startPinch(bool fromDown);
+  void movePinch(double time);
+  void endPinch(double time);
+  void startPan(int32_t id, bool fromDown);
+  void requestClose(CloseReason reason, double time);
   void emitSingleTap();
 };
 

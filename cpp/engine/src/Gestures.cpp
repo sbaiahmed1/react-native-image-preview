@@ -8,6 +8,10 @@ namespace {
 
 float distance(Vec2 a, Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
+Vec2 midpoint(Vec2 a, Vec2 b) { return Vec2{(a.x + b.x) / 2, (a.y + b.y) / 2}; }
+
+bool crossed(double before, double after, double limit) { return (before < limit) != (after < limit); }
+
 }  // namespace
 
 void EngineState::onPointer(PointerPhase phase, const PointerSample* samples, int32_t count) {
@@ -31,6 +35,7 @@ void EngineState::onPointer(PointerPhase phase, const PointerSample* samples, in
 }
 
 void EngineState::onDown(const PointerSample& s) {
+  if (closing) return;
   const bool first = pointers.count() == 0;
   if (!pointers.down(s)) {
     if (pointers.tracked(s.id)) onMove(&s, 1);
@@ -39,6 +44,7 @@ void EngineState::onDown(const PointerSample& s) {
   if (!first) {
     taps.longPressArmed = false;
     taps.multiTouch = true;
+    if (gesture == Gesture::Panning && canZoom()) startPinch(false);
     return;
   }
   interrupt(s.time);
@@ -66,15 +72,51 @@ void EngineState::onMove(const PointerSample* samples, int32_t count) {
     taps.longPressArmed = false;
     decideClaim();
   }
-  if (gesture == Gesture::Paging) pager.dragBy(pointers.position(driverId).x - anchor.x);
+  switch (gesture) {
+    case Gesture::Paging:
+      pager.dragBy(pointers.position(driverId).x - anchor.x);
+      break;
+    case Gesture::Pinching:
+      movePinch(lastTime);
+      break;
+    case Gesture::Panning: {
+      const Vec2 p = pointers.position(driverId);
+      zoom.panBy(Vec2{p.x - anchor.x, p.y - anchor.y});
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+bool EngineState::pagerAtRest() const {
+  return !pager.animating() && pager.position() == static_cast<float>(pager.index());
+}
+
+bool EngineState::canZoom() const {
+  const int32_t i = currentIndex();
+  const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
+  return zoomable && pagerAtRest() && zoom.page() == i;
 }
 
 void EngineState::decideClaim() {
-  if (pointers.count() != 1) {
-    gesture = Gesture::Passive;
+  if (pointers.count() == 2) {
+    if (canZoom()) {
+      startPinch(true);
+    } else {
+      gesture = Gesture::Passive;
+    }
     return;
   }
   const int32_t id = pointers.idAt(0);
+  if (!pagerAtRest()) {
+    startPaging(id);
+    return;
+  }
+  if (!zoom.atFit() && zoom.page() == currentIndex()) {
+    startPan(id, true);
+    return;
+  }
   const Vec2 p = pointers.position(id);
   const Vec2 d = pointers.downPosition(id);
   if (std::abs(p.x - d.x) > std::abs(p.y - d.y)) {
@@ -91,6 +133,54 @@ void EngineState::startPaging(int32_t id) {
   pager.beginDrag();
 }
 
+void EngineState::startPinch(bool fromDown) {
+  const int32_t a = pointers.idAt(0);
+  const int32_t b = pointers.idAt(1);
+  const Vec2 pa = fromDown ? pointers.downPosition(a) : pointers.position(a);
+  const Vec2 pb = fromDown ? pointers.downPosition(b) : pointers.position(b);
+  zoom.beginPinch(midpoint(pa, pb), distance(pa, pb));
+  gesture = Gesture::Pinching;
+  movePinch(lastTime);
+}
+
+void EngineState::movePinch(double time) {
+  const Vec2 pa = pointers.position(pointers.idAt(0));
+  const Vec2 pb = pointers.position(pointers.idAt(1));
+  const double before = zoom.rawScale();
+  zoom.pinchTo(midpoint(pa, pb), distance(pa, pb), time);
+  const double after = zoom.rawScale();
+  if (crossed(before, after, 1) || crossed(before, after, zoom.maxScale())) {
+    emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(after), 0, 0);
+  }
+}
+
+void EngineState::startPan(int32_t id, bool fromDown) {
+  gesture = Gesture::Panning;
+  driverId = id;
+  anchor = fromDown ? pointers.downPosition(id) : pointers.position(id);
+  zoom.beginPan(anchor);
+  zoom.panBy(fromDown ? Vec2{pointers.position(id).x - anchor.x, pointers.position(id).y - anchor.y} : Vec2{0, 0});
+}
+
+void EngineState::endPinch(double time) {
+  const double raw = zoom.rawScale();
+  const double velocity = zoom.rawScaleVelocity(time);
+  const bool shrinkingFast = raw < 1 && velocity < -config.pinchCloseVelocity;
+  if (config.pinchToCloseEnabled && (raw < config.pinchCloseScale || shrinkingFast)) {
+    requestClose(CloseReason::Pinch, time);
+    return;
+  }
+  gestureSince = time;
+  startPan(pointers.idAt(0), false);
+}
+
+void EngineState::requestClose(CloseReason reason, double) {
+  if (closing) return;
+  closing = true;
+  gesture = Gesture::Locked;
+  emit(EventType::CloseRequested, currentIndex(), reason, 0, 0, 0);
+}
+
 void EngineState::interrupt(double time) {
   stepPager(time);
   pager.stop();
@@ -101,20 +191,31 @@ void EngineState::onUp(const PointerSample& s) {
   const bool tap = gesture == Gesture::Pending && !taps.multiTouch && pointers.maxTravel() < config.tapSlop;
   releaseVelocity = pointers.release(s, gestureSince);
   if (pointers.count() > 0) {
-    if (gesture == Gesture::Paging && s.id == driverId) {
+    if (gesture == Gesture::Pinching) {
+      endPinch(s.time);
+    } else if ((gesture == Gesture::Paging || gesture == Gesture::Panning) && s.id == driverId) {
       driverId = pointers.idAt(0);
       anchor = pointers.position(driverId);
-      pager.rebase();
+      if (gesture == Gesture::Paging) {
+        pager.rebase();
+      } else {
+        zoom.beginPan(anchor);
+      }
     }
     return;
   }
-  if (tap) {
-    onTap(s);
-  }
-  if (gesture == Gesture::Paging) {
-    pager.release(releaseVelocity.x, s.time);
-  } else {
-    pager.resume(s.time);
+  if (tap) onTap(s);
+  switch (gesture) {
+    case Gesture::Paging:
+      pager.release(releaseVelocity.x, s.time);
+      break;
+    case Gesture::Panning:
+    case Gesture::Pinching:
+      zoom.settle(Vec2{s.x, s.y}, 0, s.time);
+      break;
+    default:
+      pager.resume(s.time);
+      break;
   }
   gesture = Gesture::None;
   taps.longPressArmed = false;
@@ -131,10 +232,17 @@ void EngineState::onTap(const PointerSample& s) {
 }
 
 void EngineState::onCancel() {
-  if (gesture == Gesture::Paging) {
-    pager.cancelDrag(lastTime);
-  } else {
-    pager.resume(lastTime);
+  switch (gesture) {
+    case Gesture::Paging:
+      pager.cancelDrag(lastTime);
+      break;
+    case Gesture::Panning:
+    case Gesture::Pinching:
+      zoom.settle(Vec2{viewport.width / 2, viewport.height / 2}, 0, lastTime);
+      break;
+    default:
+      pager.resume(lastTime);
+      break;
   }
   pointers.clear();
   gesture = Gesture::None;
