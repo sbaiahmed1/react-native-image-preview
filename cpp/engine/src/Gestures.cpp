@@ -105,7 +105,7 @@ bool EngineState::pagerAtRest() const {
 bool EngineState::canZoom() const {
   const int32_t i = currentIndex();
   const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
-  return zoomable && pagerAtRest() && zoom.page() == i;
+  return zoomable && pagerAtRest() && !dismiss.active() && zoom.page() == i;
 }
 
 void EngineState::decideClaim() {
@@ -312,11 +312,9 @@ void EngineState::onUp(const PointerSample& s) {
       zoom.settle(gesture == Gesture::OneFingerZoom ? anchor : Vec2{s.x, s.y}, 0, s.time);
       break;
     default:
-      pager.resume(s.time);
-      dismiss.resume(s.time);
-      zoom.settleIfNeeded(Vec2{s.x, s.y}, s.time);
       break;
   }
+  restoreInterrupted(Vec2{s.x, s.y}, s.time);
   if (gesture != Gesture::Locked) gesture = Gesture::None;
   taps.longPressArmed = false;
 }
@@ -336,6 +334,13 @@ void EngineState::onTap(const PointerSample& s) {
   }
   taps.pending = true;
   taps.upTime = s.time;
+}
+
+void EngineState::restoreInterrupted(Vec2 focus, double time) {
+  if (closing) return;
+  pager.resume(time);
+  dismiss.resume(time);
+  zoom.settleIfNeeded(focus, time);
 }
 
 void EngineState::onChildClaimed(bool claimed) {
@@ -361,10 +366,9 @@ void EngineState::onCancel() {
       dismiss.cancel(lastTime);
       break;
     default:
-      pager.resume(lastTime);
-      dismiss.resume(lastTime);
       break;
   }
+  restoreInterrupted(Vec2{viewport.width / 2, viewport.height / 2}, lastTime);
   pointers.clear();
   if (gesture != Gesture::Locked) gesture = Gesture::None;
   taps = TapState{};

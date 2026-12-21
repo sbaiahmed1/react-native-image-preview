@@ -82,6 +82,15 @@ describe('swipe to close', () => {
     expect(t.page().scale).toBeLessThan(1);
   });
 
+  it('returns to rest after a pinch lands during the spring back', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 400], 300, { holdMs: 100 });
+    t.pinch([195, 422], 200, 150, 200);
+    t.settle();
+    expect(t.out().dismissProgress).toBe(0);
+    expect(t.page().scale).toBe(1);
+  });
+
   it('does nothing when disabled', () => {
     const t = makeEngine({ config: { swipeToCloseEnabled: 0 } });
     t.drag([195, 422], [195, 700], 300);

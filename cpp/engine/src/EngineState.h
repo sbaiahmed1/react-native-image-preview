@@ -148,6 +148,7 @@ struct EngineState {
   void emitSingleTap(double time);
   void syncChrome(double time);
   void onChildClaimed(bool claimed);
+  void restoreInterrupted(Vec2 focus, double time);
 };
 
 }  // namespace imagepreview
