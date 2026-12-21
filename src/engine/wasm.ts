@@ -79,6 +79,22 @@ export interface EngineExports {
   ipv_clear_events(handle: number): void;
   ipv_fit_info(handle: number, index: number): number;
   ipv_release_velocity(handle: number): number;
+  ipv_math_spring(
+    x0: number,
+    v0: number,
+    t: number,
+    response: number,
+    damping: number
+  ): number;
+  ipv_math_spring_amplitude(
+    x0: number,
+    v0: number,
+    t: number,
+    response: number,
+    damping: number
+  ): number;
+  ipv_math_decay(v0: number, rate: number, t: number): number;
+  ipv_math_rubber(x: number, dimension: number, constant: number): number;
 }
 
 export interface EngineModule {
@@ -143,5 +159,16 @@ export function readEngineSizes(module: EngineModule): {
   return {
     output: module.exports.ipv_output_size(),
     event: module.exports.ipv_event_size(),
+  };
+}
+
+/** The engine's physics functions, for tests. */
+export function mathHooks(module: EngineModule) {
+  const x = module.exports;
+  return {
+    spring: x.ipv_math_spring,
+    amplitude: x.ipv_math_spring_amplitude,
+    decay: x.ipv_math_decay,
+    rubber: x.ipv_math_rubber,
   };
 }

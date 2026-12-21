@@ -25,3 +25,7 @@ _ipv_event_ptr
 _ipv_clear_events
 _ipv_fit_info
 _ipv_release_velocity
+_ipv_math_spring
+_ipv_math_spring_amplitude
+_ipv_math_decay
+_ipv_math_rubber

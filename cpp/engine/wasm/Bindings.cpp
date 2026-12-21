@@ -1,5 +1,6 @@
 #include <algorithm>
 
+#include "../src/Physics.h"
 #include "imagepreview/Engine.h"
 
 using namespace imagepreview;
@@ -122,5 +123,17 @@ const Vec2* ipv_release_velocity(Handle* h) {
   h->velocity = h->engine.lastReleaseVelocity();
   return &h->velocity;
 }
+
+double ipv_math_spring(double x0, double v0, double t, double response, double damping) {
+  return springValue(x0, v0, t, response, damping);
+}
+
+double ipv_math_spring_amplitude(double x0, double v0, double t, double response, double damping) {
+  return springAmplitude(x0, v0, t, response, damping);
+}
+
+double ipv_math_decay(double v0, double rate, double t) { return decayOffset(v0, rate, t); }
+
+double ipv_math_rubber(double x, double dimension, double constant) { return rubberBand(x, dimension, constant); }
 
 }  // extern "C"
