@@ -1,12 +1,20 @@
 #include "imagepreview/Engine.h"
 
 #include <algorithm>
+#include <vector>
+
+#include "Layout.h"
 
 namespace imagepreview {
 
 namespace {
 
 constexpr int32_t kMaxEvents = 64;
+
+struct Item {
+  Size size{0, 0};
+  bool zoomable = true;
+};
 
 }  // namespace
 
@@ -17,7 +25,7 @@ struct EngineState {
   Insets insets{0, 0, 0, 0};
   bool rtl = false;
   bool reduceMotion = false;
-  int32_t itemCount = 0;
+  std::vector<Item> items;
   int32_t index = 0;
   Output output{};
   Event events[kMaxEvents]{};
@@ -26,11 +34,28 @@ struct EngineState {
 
   explicit EngineState(Platform p) : platform(p), config(defaultConfig(p)) { updateOutput(); }
 
+  int32_t itemCount() const { return static_cast<int32_t>(items.size()); }
+
+  FitInfo fitFor(int32_t i) const {
+    const Size size = i >= 0 && i < itemCount() ? items[static_cast<size_t>(i)].size : Size{0, 0};
+    return computeFit(viewport, size, config);
+  }
+
+  PageTransform restingTransform(int32_t i) const {
+    const Rect fit = fitFor(i).fit;
+    return PageTransform{i, 1, fit.x, fit.y};
+  }
+
   void updateOutput() {
     Output& o = output;
     o.pagerPosition = static_cast<float>(index);
     o.currentIndex = index;
     o.mountedCount = 0;
+    if (itemCount() > 0) {
+      const int32_t first = std::max(0, index - 1);
+      const int32_t last = std::min(itemCount() - 1, index + 1);
+      for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
+    }
     o.dismissProgress = 0;
     o.backdropOpacity = 1;
     o.chromeVisibility = 1;
@@ -127,14 +152,23 @@ void Engine::setReduceMotion(bool reduceMotion) { state_->reduceMotion = reduceM
 
 void Engine::setItems(int32_t count, int32_t index) {
   EngineState& s = *state_;
-  s.itemCount = std::max(count, 0);
-  s.index = s.itemCount == 0 ? 0 : std::clamp(index, 0, s.itemCount - 1);
+  s.items.resize(static_cast<size_t>(std::max(count, 0)));
+  s.index = s.itemCount() == 0 ? 0 : std::clamp(index, 0, s.itemCount() - 1);
   s.updateOutput();
 }
 
-void Engine::setItemSize(int32_t, Size) {}
+void Engine::setItemSize(int32_t index, Size size) {
+  EngineState& s = *state_;
+  if (index < 0 || index >= s.itemCount()) return;
+  s.items[static_cast<size_t>(index)].size = size;
+  s.updateOutput();
+}
 
-void Engine::setItemZoomable(int32_t, bool) {}
+void Engine::setItemZoomable(int32_t index, bool zoomable) {
+  EngineState& s = *state_;
+  if (index < 0 || index >= s.itemCount()) return;
+  s.items[static_cast<size_t>(index)].zoomable = zoomable;
+}
 
 void Engine::pointer(PointerPhase, const PointerSample*, int32_t) {}
 
@@ -167,7 +201,7 @@ const Event& Engine::eventAt(int32_t index) const {
 
 void Engine::clearEvents() { state_->eventCount = 0; }
 
-FitInfo Engine::fitInfo(int32_t) const { return FitInfo{Rect{0, 0, 0, 0}, 1, 1, 1}; }
+FitInfo Engine::fitInfo(int32_t index) const { return state_->fitFor(index); }
 
 Vec2 Engine::lastReleaseVelocity() const { return state_->releaseVelocity; }
 

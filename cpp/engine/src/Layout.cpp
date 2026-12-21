@@ -1,0 +1,44 @@
+#include "Layout.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace imagepreview {
+
+namespace {
+
+bool knownSide(float value) { return std::isfinite(value) && value > 0; }
+
+float clampAxis(float translate, float shown, float viewport) {
+  if (shown <= viewport) return (viewport - shown) / 2;
+  return std::clamp(translate, viewport - shown, 0.0f);
+}
+
+}  // namespace
+
+FitInfo computeFit(Size viewport, Size item, const Config& config) {
+  const double vw = viewport.width;
+  const double vh = viewport.height;
+  if (!knownSide(viewport.width) || !knownSide(viewport.height)) {
+    return FitInfo{Rect{0, 0, 0, 0}, 1, 1, 1};
+  }
+  Rect fit{0, 0, viewport.width, viewport.height};
+  if (knownSide(item.width) && knownSide(item.height)) {
+    const double s = std::min(vw / item.width, vh / item.height);
+    const double w = item.width * s;
+    const double h = item.height * s;
+    fit = Rect{static_cast<float>((vw - w) / 2), static_cast<float>((vh - h) / 2), static_cast<float>(w),
+               static_cast<float>(h)};
+  }
+  const double fill = std::max(vw / fit.width, vh / fit.height);
+  const double maxScale = std::max(config.maxScaleFit, config.maxScaleFill * fill);
+  const double doubleTap = fill >= config.doubleTapFillRatio ? fill : config.doubleTapScale;
+  return FitInfo{fit, static_cast<float>(fill), static_cast<float>(maxScale), static_cast<float>(doubleTap)};
+}
+
+Vec2 clampedTranslation(Vec2 translate, float scale, const Rect& fit, Size viewport) {
+  return Vec2{clampAxis(translate.x, fit.width * scale, viewport.width),
+              clampAxis(translate.y, fit.height * scale, viewport.height)};
+}
+
+}  // namespace imagepreview
