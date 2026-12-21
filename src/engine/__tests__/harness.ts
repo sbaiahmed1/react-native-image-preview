@@ -10,9 +10,17 @@ import {
   type EngineOutput,
   type EventType,
   type PageTransform,
+  type TriggerRect,
 } from '../types';
 
 export type Point = [number, number];
+
+/** A thumbnail to open from and close onto. */
+export const THUMBNAIL: TriggerRect = {
+  drawn: { x: 20, y: 100, width: 120, height: 90 },
+  clip: { x: 20, y: 100, width: 120, height: 90 },
+  cornerRadius: 12,
+};
 
 const WASM_PATH = join(__dirname, '../../../cpp/engine/build/wasm/engine.wasm');
 
@@ -207,6 +215,13 @@ export class TestEngine {
       .find((p) => p.index === wanted);
     if (!found) throw new Error(`page ${wanted} is not mounted`);
     return { ...found };
+  }
+
+  /** Where the current page starts on screen in a left-to-right layout, strip offset included. */
+  screenX(): number {
+    const { currentIndex, pagerPosition } = this.out();
+    const strip = (currentIndex - pagerPosition) * (this.width + 20);
+    return this.page().translateX + strip;
   }
 
   eventsOf(type: EventType): EngineEvent[] {

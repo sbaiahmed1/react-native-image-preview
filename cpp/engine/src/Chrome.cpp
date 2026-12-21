@@ -46,7 +46,8 @@ void Chrome::retarget(double time) {
 bool Chrome::step(double time) {
   if (!animating_) return false;
   const double span = std::abs(to_ - from_) * duration_;
-  const double t = std::max(0.0, time - t0_);
+  t0_ = std::min(t0_, time);
+  const double t = time - t0_;
   if (span <= 0 || t >= span) {
     value_ = to_;
     animating_ = false;

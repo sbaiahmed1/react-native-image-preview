@@ -4,14 +4,20 @@
 
 namespace imagepreview {
 
+// Horizontal sides where a pan past the edge moves the pager. The other sides rubber band.
+struct PagerSides {
+  bool positive;
+  bool negative;
+};
+
 // Zoom and pan of the current page: what the fingers ask for, what is shown with rubber band, and the animations back into bounds.
 class Zoom {
  public:
   void configure(const Config& config);
   // Moves the zoom to another page at fit.
   void setPage(int32_t page, const FitInfo& info, Size viewport);
-  // Takes a new fit or viewport for the same page, keeping the scale relative to fit (clamped to the new limits) and the content point at the viewport center.
-  void setLayout(const FitInfo& info, Size viewport);
+  // Takes a new fit or viewport for the same page, keeping the scale relative to fit (clamped to the new limits) and the content point at the viewport center. Ends a running pinch or pan and returns true when anything changed.
+  bool setLayout(const FitInfo& info, Size viewport);
   // Puts a running animation on its end value and stops it.
   void jumpToTarget();
   int32_t page() const { return page_; }
@@ -22,10 +28,12 @@ class Zoom {
   // Scale change per second over the last moments of the pinch.
   double rawScaleVelocity(double time) const;
 
-  // Starts a pan from the shown state, with an excess the pager already holds carried past the edge.
-  void beginPan(float carriedExcess);
-  // Follows the finger by delta points from where the pan began. Past a horizontal edge on a side that allows it, the content stays at the edge and the excess is returned for the pager.
-  float panBy(Vec2 delta, bool handOffPositive, bool handOffNegative);
+  // Starts a pan from the shown state. After a pinch that drifted past an edge, that side rubber bands until the content comes back.
+  void beginPan(PagerSides sides, bool afterPinch);
+  // Follows a new finger from the shown state, with the excess the pager holds carried past the edge.
+  void rebasePan(float carriedExcess);
+  // Follows the finger by delta points from where the pan began. Past an edge on a pager side, the content stays at the edge and the excess is returned for the pager.
+  float panBy(Vec2 delta, PagerSides sides);
   // Ends a pan: glides with velocity and bounces at the edges, or springs back into bounds. The x axis stays put when the pager took the excess.
   void endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time);
 
@@ -41,6 +49,10 @@ class Zoom {
   void scrollBy(Vec2 delta);
   // Freezes any animation where its last step left it.
   void stop();
+  // Ends an animation that looks finished: a spring lands on its target, a glide stays where it is.
+  void land();
+  // Upper bound in points of how far the edges of the content still move from time on.
+  float remainingDistance(double time) const;
   void resetToFit();
   // Advances to time and returns true when an animation came to rest during this step.
   bool step(double time);
@@ -81,6 +93,7 @@ class Zoom {
   void startSprings(double scale, double tx, double ty, double scaleVelocity, double txVelocity, double tyVelocity,
                     double time);
   bool stepMotion(Motion& motion, double& value, double time, double threshold) const;
+  double motionLeft(const Motion& motion, double time) const;
   void startAxis(Motion& motion, double value, double velocity, double lo, double hi, double time) const;
 
   double response_ = 0.3;
@@ -114,6 +127,7 @@ class Zoom {
   bool panning_ = false;
   double panRawX_ = 0;
   double panRawY_ = 0;
+  int32_t pinchedPastSide_ = 0;
 
   Motion scaleSpring_;
   Motion xSpring_;

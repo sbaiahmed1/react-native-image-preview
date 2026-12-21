@@ -19,6 +19,8 @@ class PointerTracker {
   // Records the lift, returns the pointer's velocity from samples taken at or after since (0 when the finger paused before lifting), and forgets it.
   Vec2 release(const PointerSample& sample, double since);
   void clear();
+  // Measures travel from where the active pointers are now.
+  void rebase();
 
   int32_t count() const;
   bool tracked(int32_t id) const;

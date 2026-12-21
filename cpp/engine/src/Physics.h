@@ -25,4 +25,7 @@ double decayVelocity(double v0, double ratePerMs, double t);
 // Distance shown for an overshoot past an edge, with the sign of the overshoot.
 double rubberBand(double overshoot, double dimension, double constant);
 
+// Overshoot that shows as the given distance past an edge.
+double inverseRubberBand(double shown, double dimension, double constant);
+
 }  // namespace imagepreview

@@ -12,6 +12,8 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kRestExponent = 50;
 // Damping ratios above this use the critically damped form, which stays exact near 1.
 constexpr double kCriticalThreshold = 0.999;
+// Keeps an inverted rubber band finite when the shown value sits at the band's limit.
+constexpr double kInverseLimit = 0.999;
 
 struct SpringParams {
   double omega;
@@ -80,6 +82,13 @@ double rubberBand(double overshoot, double dimension, double constant) {
   if (dimension <= 0 || overshoot == 0) return 0;
   const double magnitude = (1 - 1 / (std::abs(overshoot) * constant / dimension + 1)) * dimension;
   return overshoot < 0 ? -magnitude : magnitude;
+}
+
+double inverseRubberBand(double shown, double dimension, double constant) {
+  if (dimension <= 0 || constant <= 0 || shown == 0) return 0;
+  const double y = std::min(std::abs(shown), dimension * kInverseLimit);
+  const double x = y * dimension / (constant * (dimension - y));
+  return shown < 0 ? -x : x;
 }
 
 }  // namespace imagepreview

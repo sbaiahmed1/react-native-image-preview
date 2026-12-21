@@ -1,5 +1,5 @@
 import { makeEngine } from './harness';
-import { EventType, PointerPhase } from '../types';
+import { Command, EventType, PointerPhase } from '../types';
 
 const STRIDE = 410;
 
@@ -142,5 +142,66 @@ describe('pager', () => {
     t.up(1, [170, 422]);
     t.settle();
     expect(t.out().currentIndex).toBe(1);
+  });
+
+  it('returns to the start page when a short drag is flicked back', () => {
+    const t = makeEngine({ index: 2 });
+    t.drag([350, 422], [230, 422], 300, { release: false });
+    for (let i = 1; i <= 4; i++) {
+      t.now += 8;
+      t.move([[1, [230 + i * 12, 422]]]);
+    }
+    t.up(1, [278, 422]);
+    t.settle();
+    expect(t.out().currentIndex).toBe(2);
+  });
+
+  it('returns to the start page when a second finger flicks back', () => {
+    const t = makeEngine({ index: 2 });
+    t.drag([350, 422], [160, 422], 300, { release: false });
+    t.down(2, [100, 600]);
+    t.up(1, [160, 422]);
+    for (let i = 1; i <= 5; i++) {
+      t.now += 8;
+      t.move([[2, [100 + i * 8, 600]]]);
+    }
+    t.up(2, [140, 600]);
+    t.settle();
+    expect(t.out().currentIndex).toBe(2);
+  });
+
+  it('moves one page when a second fling starts before the first got going', () => {
+    const t = makeEngine();
+    t.drag([300, 422], [240, 422], 50);
+    t.advance(8);
+    t.drag([300, 422], [240, 422], 50);
+    t.settle();
+    expect(t.out().currentIndex).toBe(1);
+  });
+
+  it('stays under the finger that catches a jump over several pages', () => {
+    const t = makeEngine();
+    t.engine.command(Command.GoTo, 4, 0);
+    t.advance(30);
+    const shown = t.out().pagerPosition;
+    expect(shown).toBeLessThan(1);
+    t.drag([300, 422], [280, 422], 50, { release: false });
+    expect(t.out().pagerPosition).toBeCloseTo(shown + 20 / STRIDE, 1);
+    t.advance(100);
+    t.up(1, [280, 422]);
+    t.settle();
+    expect(t.out().currentIndex).toBeLessThan(2);
+  });
+
+  it('stays under the finger that catches the strip past the first page', () => {
+    const t = makeEngine();
+    t.drag([60, 422], [360, 422], 300, { holdMs: 60 });
+    t.advance(30);
+    const shown = t.out().pagerPosition;
+    expect(shown * STRIDE).toBeLessThan(-40);
+    t.down(1, [200, 422]);
+    t.now += 8;
+    t.move([[1, [212, 422]]]);
+    expect(Math.abs(t.out().pagerPosition - shown) * STRIDE).toBeLessThan(13);
   });
 });

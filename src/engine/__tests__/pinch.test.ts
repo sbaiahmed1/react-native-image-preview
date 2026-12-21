@@ -1,5 +1,5 @@
 import { makeEngine, type Point } from './harness';
-import { EventType, CloseReason } from '../types';
+import { EventType, CloseReason, PointerPhase } from '../types';
 
 const C: Point = [195, 422];
 
@@ -86,5 +86,63 @@ describe('pinch', () => {
     const t = makeEngine();
     t.pinch(C, 200, 140, 300, { release: false });
     expect(t.eventsOf(EventType.CloseThreshold)).toHaveLength(1);
+  });
+
+  it('does not move the photo when one finger of a drifting pinch lifts first', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300, { release: false, pan: [280, 0] });
+    const before = t.screenX();
+    expect(before).toBeGreaterThan(60);
+    t.up(2, [575, 422]);
+    t.now += 8;
+    t.move([[1, [376, 422]]]);
+    expect(Math.abs(t.screenX() - before)).toBeLessThan(2);
+    expect(t.out().pagerPosition).toBe(1);
+    t.up(1, [376, 422]);
+    t.settle();
+    expect(t.out().currentIndex).toBe(1);
+    expect(t.page().translateX).toBeCloseTo(0, 1);
+  });
+
+  it('turns the page after a drifting pinch once the photo came back to its edge', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300, { release: false, pan: [280, 0] });
+    t.up(2, [575, 422]);
+    let x = 375;
+    for (let i = 0; i < 40; i++) {
+      t.now += 8;
+      x -= 10;
+      t.move([[1, [x, 422]]]);
+    }
+    for (let i = 0; i < 70; i++) {
+      t.now += 8;
+      x += 10;
+      t.move([[1, [x, 422]]]);
+    }
+    expect(t.out().pagerPosition).toBeLessThan(0.9);
+  });
+
+  it('closes on a fast pinch in that arrives after a newer frame', () => {
+    const t = makeEngine();
+    t.now = 200;
+    t.frame();
+    const send = (phase: PointerPhase, d: number, ms: number, ids = [1, 2]) =>
+      t.engine.pointer(
+        phase,
+        ids.map((id) => ({
+          id,
+          x: 195 + (id === 1 ? -d : d) / 2,
+          y: 422,
+          time: ms / 1000,
+        }))
+      );
+    send(PointerPhase.Down, 200, 100);
+    for (let i = 1; i <= 7; i++) {
+      send(PointerPhase.Move, 200 - (30 * i) / 7, 100 + (60 * i) / 7);
+    }
+    send(PointerPhase.Up, 170, 160, [1]);
+    send(PointerPhase.Up, 170, 160, [2]);
+    t.settle();
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(1);
   });
 });

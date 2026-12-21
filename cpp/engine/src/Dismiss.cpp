@@ -143,12 +143,19 @@ float Dismiss::flyProgress(double time) const {
   return static_cast<float>(std::clamp((time - t0_) / flyExitTime_, 0.0, 1.0));
 }
 
-bool Dismiss::step(double time, const Rect& contentRect) {
+float Dismiss::remainingDistance(double time) const {
+  if (!springing_) return 0;
   const double t = std::max(0.0, time - t0_);
+  const double ax = springAmplitude(from_.x, v0_.x, t, springResponse_, springDamping_);
+  const double ay = springAmplitude(from_.y, v0_.y, t, springResponse_, springDamping_);
+  return static_cast<float>(std::hypot(ax, ay));
+}
+
+bool Dismiss::step(double time, const Rect& contentRect) {
+  t0_ = std::min(t0_, time);
+  const double t = time - t0_;
   if (springing_) {
-    const double ax = springAmplitude(from_.x, v0_.x, t, springResponse_, springDamping_);
-    const double ay = springAmplitude(from_.y, v0_.y, t, springResponse_, springDamping_);
-    if (std::hypot(ax, ay) < kSettlePosition) {
+    if (remainingDistance(time) < kSettlePosition) {
       offset_ = Vec2{0, 0};
       springing_ = false;
       return true;

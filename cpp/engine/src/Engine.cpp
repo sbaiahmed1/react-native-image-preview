@@ -22,6 +22,8 @@ constexpr float kBackBackdropFade = 0.5f;
 constexpr float kZoomedScale = 1.01f;
 // Zoom in and zoom out commands multiply or divide the scale by this step.
 constexpr float kZoomStep = 1.5f;
+// A frame this many seconds behind the clock means an input carried a wrong time.
+constexpr double kClockReset = 1;
 
 bool finiteRect(const Rect& r) {
   return std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.width) && std::isfinite(r.height);
@@ -56,15 +58,20 @@ void EngineState::updateLayout() {
   pager.setLayout(viewport.width + static_cast<float>(config.pageGap), itemCount(), rtl);
   dismiss.setViewport(viewport);
   if (zoom.page() != settledIndex) {
-    zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
-  } else {
-    zoom.setLayout(fitFor(settledIndex), viewport);
+    setZoomPage(settledIndex);
+  } else if (zoom.setLayout(fitFor(settledIndex), viewport)) {
+    restartZoomGesture();
   }
 }
 
 int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }
 
 int32_t EngineState::currentIndex() const { return pager.index(); }
+
+void EngineState::setZoomPage(int32_t i) {
+  zoom.setPage(i, fitFor(i), viewport);
+  zoomCaught = false;
+}
 
 void EngineState::stepPager(double time) {
   if (pager.step(time)) settlePager();
@@ -73,8 +80,21 @@ void EngineState::stepPager(double time) {
 void EngineState::settlePager() {
   if (pager.index() == settledIndex) return;
   settledIndex = pager.index();
-  zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  setZoomPage(settledIndex);
   emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+}
+
+void EngineState::emitClosed() {
+  closed = true;
+  pager.jumpToTarget();
+  emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+}
+
+void EngineState::landOpening() {
+  transition.clear();
+  if (pointers.maxTravel() >= config.tapSlop) taps.moved = true;
+  pointers.rebase();
+  emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
 }
 
 void EngineState::finishClose() {
@@ -82,10 +102,10 @@ void EngineState::finishClose() {
   if (dismiss.flying()) {
     dismiss.finishFly();
     transitionProgress = 1;
-    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+    emitClosed();
   } else if (transition.animating() && transition.phase() == TransitionPhase::Closing) {
     transition.finish();
-    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+    emitClosed();
   }
 }
 
@@ -100,12 +120,13 @@ void EngineState::onViewport(Size size, Insets newInsets) {
     zoom.jumpToTarget();
     emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
   }
-  if (!dismiss.dragging() && !dismiss.flying()) dismiss.reset();
-  if (transition.animating() && transition.phase() == TransitionPhase::Opening) {
-    transition.clear();
-    emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
+  if (closing) {
+    if (openingFlight()) transition.clear();
+    finishCloseNow = true;
+  } else {
+    if (!dismiss.dragging()) dismiss.reset();
+    if (openingFlight()) landOpening();
   }
-  if (closing) finishCloseNow = true;
   updateLayout();
   updateOutput();
 }
@@ -164,26 +185,51 @@ void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pin
 
 void EngineState::onItems(int32_t count, int32_t index, bool currentReplaced) {
   const bool hadItems = itemCount() > 0;
+  const Rect before = fitFor(currentIndex()).fit;
   items.resize(static_cast<size_t>(std::max(count, 0)));
   const int32_t clamped = itemCount() == 0 ? 0 : std::clamp(index, 0, itemCount() - 1);
   const bool changed = clamped != settledIndex || currentReplaced;
   updateLayout();
   pager.goTo(clamped, false, lastTime);
   settledIndex = pager.index();
-  if (changed) zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  if (changed) setZoomPage(settledIndex);
+  reshapeFlight(before);
   if (changed && hadItems) emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
   updateOutput();
+}
+
+void EngineState::onItemSize(int32_t index, Size size) {
+  if (index < 0 || index >= itemCount()) return;
+  const Rect before = fitFor(currentIndex()).fit;
+  items[static_cast<size_t>(index)].size = size;
+  updateLayout();
+  reshapeFlight(before);
+  updateOutput();
+}
+
+void EngineState::reshapeFlight(const Rect& before) {
+  const Rect after = fitFor(currentIndex()).fit;
+  if (!transition.animating() || (before.width == after.width && before.height == after.height)) return;
+  const Pose now = reshaped(transition.pose(), before, after);
+  if (openingFlight()) {
+    transition.retarget(now, fitPose());
+  } else {
+    transition.retarget(now, landsOnTarget ? triggerPose(closeTarget) : reshaped(transition.end(), before, after));
+  }
 }
 
 void EngineState::onItemZoomable(int32_t index, bool zoomable) {
   if (index < 0 || index >= itemCount()) return;
   items[static_cast<size_t>(index)].zoomable = zoomable;
-  if (zoomable || index != zoom.page()) return;
+  if (zoomable || closing || index != zoom.page()) return;
   const bool zoomGesture =
       gesture == Gesture::Pinching || gesture == Gesture::Panning || gesture == Gesture::OneFingerZoom;
-  if (zoomGesture) gesture = Gesture::Passive;
+  if (zoomGesture) {
+    gesture = Gesture::Passive;
+    pager.cancelDrag(lastTime);
+  }
   if (zoom.atFit() && !zoom.animating() && !zoomGesture) return;
-  zoom.setPage(index, fitFor(index), viewport);
+  setZoomPage(index);
   emit(EventType::ZoomSettled, index, CloseReason::None, 1, 0, 0);
   updateOutput();
 }
@@ -192,6 +238,7 @@ void EngineState::startClose(double time) {
   closePending = false;
   phase = TransitionPhase::Closing;
   transitionProgress = 0;
+  landsOnTarget = hasCloseTarget && !reduceMotion;
   const Pose from = currentPose();
   if (reduceMotion) {
     Pose to = from;
@@ -199,7 +246,7 @@ void EngineState::startClose(double time) {
     to.backdrop = 0;
     to.chrome = 0;
     transition.startTimed(TransitionPhase::Closing, from, to, config.reduceMotionFadeDuration, time);
-  } else if (hasCloseTarget) {
+  } else if (landsOnTarget) {
     const Pose to = triggerPose(closeTarget);
     const double dx = to.translateX - from.translateX;
     const double dy = to.translateY - from.translateY;
@@ -220,16 +267,16 @@ void EngineState::startClose(double time) {
 void EngineState::stepTransition(double time) {
   if (!transition.step(time)) return;
   if (transition.phase() == TransitionPhase::Opening) {
-    transition.clear();
-    emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
+    landOpening();
   } else {
-    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+    emitClosed();
   }
 }
 
 void EngineState::stepBack(double time) {
   if (!backSpringing) return;
-  const double t = std::max(0.0, time - backT0);
+  backT0 = std::min(backT0, time);
+  const double t = time - backT0;
   if (springAmplitude(backFrom, 0, t, config.transitionSpringResponse, 1) < kSettleUnit) {
     backProgress = 0;
     backSpringing = false;
@@ -270,17 +317,28 @@ double EngineState::advanceClock(double time) {
   return lastTime;
 }
 
+void EngineState::advanceFrameClock(double time) {
+  if (std::isfinite(time) && time < lastTime - kClockReset) {
+    lastTime = time;
+    taps.upTime = std::min(taps.upTime, time);
+    taps.longPressAt = std::min(taps.longPressAt, time + config.longPressDuration);
+  }
+  advanceClock(time);
+}
+
 bool EngineState::openingFlight() const {
   return transition.owns() && transition.phase() == TransitionPhase::Opening;
 }
 
 bool EngineState::inputLocked() const {
-  return closing || (transition.owns() && transition.phase() == TransitionPhase::Opening);
+  return closing || openingFlight();
 }
 
 void EngineState::resetForOpen() {
   closing = false;
+  closed = false;
   closePending = false;
+  finishCloseNow = false;
   closeReason = CloseReason::None;
   hasCloseTarget = false;
   phase = TransitionPhase::None;
@@ -289,7 +347,7 @@ void EngineState::resetForOpen() {
   dismiss.reset();
   pager.jumpToTarget();
   settledIndex = pager.index();
-  zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  setZoomPage(settledIndex);
   pointers.clear();
   gesture = Gesture::None;
   taps = TapState{};
@@ -339,13 +397,14 @@ void EngineState::stepDismiss(double time) {
   const bool wasFlying = dismiss.flying();
   if (dismiss.step(time, contentRect(currentIndex())) && wasFlying) {
     transitionProgress = 1;
-    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+    emitClosed();
   } else if (dismiss.flying()) {
     transitionProgress = dismiss.flyProgress(time);
   }
 }
 
 void EngineState::syncChrome(double time) {
+  if (closing) return;
   chrome.setZoomed(zoom.page() == currentIndex() && zoom.scale() > kZoomedScale, time);
 }
 
@@ -387,7 +446,7 @@ PageTransform EngineState::gestureTransform(int32_t i) const {
 
 PageTransform EngineState::restingTransform(int32_t i) const {
   if (i == currentIndex() && transition.owns()) {
-    const Pose& p = transition.pose();
+    const Pose p = currentPose();
     return PageTransform{i, p.scale, p.translateX, p.translateY};
   }
   return gestureTransform(i);
@@ -406,7 +465,17 @@ Pose EngineState::gesturePose() const {
   return Pose{t.scale, t.translateX, t.translateY, Rect{0, 0, fit.width, fit.height}, 0, backdrop, dismiss.chrome(), 1};
 }
 
-Pose EngineState::currentPose() const { return transition.owns() ? transition.pose() : gesturePose(); }
+Pose EngineState::currentPose() const {
+  if (!transition.owns()) return gesturePose();
+  return openingFlight() ? withBack(transition.pose()) : transition.pose();
+}
+
+// A back gesture shows on the open flight too, so landing does not add it all at once.
+Pose EngineState::withBack(const Pose& pose) const {
+  Pose p = scaledAround(pose, dismiss.center(), static_cast<float>(1 - config.backShrink * backProgress));
+  p.backdrop *= 1 - kBackBackdropFade * backProgress;
+  return p;
+}
 
 Pose EngineState::triggerPose(const TriggerRect& trigger) const {
   const Rect fit = fitFor(currentIndex()).fit;
@@ -424,17 +493,32 @@ Rect EngineState::contentRect(int32_t i) const {
 }
 
 void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, float value, float x, float y) {
-  if (eventCount >= kMaxEvents) return;
+  if (eventCount >= kMaxEvents || (closed && type != EventType::Closed)) return;
   events[eventCount++] = Event{type, eventIndex, reason, value, x, y};
 }
 
 bool EngineState::needsFrame() const {
+  if (closed) return false;
   const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
   return taps.pending || waitingForLongPress || pager.animating() || zoom.animating() || dismiss.animating() ||
          closePending || transition.animating() || backSpringing || chrome.animating();
 }
 
+void EngineState::step(double time) {
+  processTimers(time);
+  if (closePending) startClose(time);
+  if (finishCloseNow) finishClose();
+  if (closed) return;
+  stepPager(time);
+  stepZoom(time);
+  stepDismiss(time);
+  stepBack(time);
+  stepTransition(time);
+  chrome.step(time);
+}
+
 void EngineState::updateOutput() {
+  syncChrome(lastTime);
   Output& o = output;
   o.pagerPosition = pager.position();
   o.currentIndex = currentIndex();
@@ -549,13 +633,7 @@ void Engine::setItems(int32_t count, int32_t index, bool currentReplaced) {
   state_->onItems(count, index, currentReplaced);
 }
 
-void Engine::setItemSize(int32_t index, Size size) {
-  EngineState& s = *state_;
-  if (index < 0 || index >= s.itemCount()) return;
-  s.items[static_cast<size_t>(index)].size = size;
-  s.updateLayout();
-  s.updateOutput();
-}
+void Engine::setItemSize(int32_t index, Size size) { state_->onItemSize(index, size); }
 
 void Engine::setItemZoomable(int32_t index, bool zoomable) { state_->onItemZoomable(index, zoomable); }
 
@@ -592,8 +670,10 @@ void Engine::openFrom(const TriggerRect& trigger, double time) { state_->openFro
 void Engine::openWithoutTrigger(double time) { state_->openPlain(time); }
 
 void Engine::setCloseTarget(const TriggerRect* target) {
-  state_->hasCloseTarget = target != nullptr && usableTrigger(*target);
-  if (state_->hasCloseTarget) state_->closeTarget = *target;
+  EngineState& s = *state_;
+  if (!s.closePending) return;
+  s.hasCloseTarget = target != nullptr && usableTrigger(*target);
+  if (s.hasCloseTarget) s.closeTarget = *target;
 }
 
 void Engine::command(Command command, int32_t argument, double time) {
@@ -608,17 +688,8 @@ void Engine::wheel(float deltaX, float deltaY, float x, float y, bool pinch, dou
 
 bool Engine::frame(double time) {
   EngineState& s = *state_;
-  s.advanceClock(time);
-  s.processTimers(s.lastTime);
-  if (s.closePending) s.startClose(s.lastTime);
-  if (s.finishCloseNow) s.finishClose();
-  s.stepPager(s.lastTime);
-  s.stepZoom(s.lastTime);
-  s.stepDismiss(s.lastTime);
-  s.stepBack(s.lastTime);
-  s.stepTransition(s.lastTime);
-  s.syncChrome(s.lastTime);
-  s.chrome.step(s.lastTime);
+  s.advanceFrameClock(time);
+  if (!s.closed) s.step(s.lastTime);
   s.updateOutput();
   return s.needsFrame();
 }

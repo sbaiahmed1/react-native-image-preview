@@ -8,20 +8,6 @@
 
 namespace imagepreview {
 
-namespace {
-
-// Keeps an inverted rubber band finite when the shown value sits at the band's limit.
-constexpr double kInverseLimit = 0.999;
-
-double inverseRubber(double shown, double dimension, double constant) {
-  if (dimension <= 0 || shown == 0) return 0;
-  const double y = std::min(std::abs(shown), dimension * kInverseLimit);
-  const double x = y * dimension / (constant * (dimension - y));
-  return shown < 0 ? -x : x;
-}
-
-}  // namespace
-
 void Zoom::configure(const Config& c) {
   response_ = c.zoomSpringResponse;
   rubberConstant_ = c.rubberBandConstant;
@@ -39,13 +25,13 @@ void Zoom::setPage(int32_t page, const FitInfo& info, Size viewport) {
   resetToFit();
 }
 
-void Zoom::setLayout(const FitInfo& info, Size viewport) {
+bool Zoom::setLayout(const FitInfo& info, Size viewport) {
   const Rect& a = info_.fit;
   const Rect& b = info.fit;
   const bool sameFit = a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
   if (sameFit && info.maxScale == info_.maxScale && viewport.width == viewport_.width &&
       viewport.height == viewport_.height) {
-    return;
+    return false;
   }
   jumpToTarget();
   const double px = (viewport_.width / 2 - tx_) / scale_;
@@ -59,13 +45,14 @@ void Zoom::setLayout(const FitInfo& info, Size viewport) {
   raw_ = scale_;
   if (atFit() || a.width <= 0) {
     resetToFit();
-    return;
+    return true;
   }
   const Vec2 t = clampedTranslation(Vec2{static_cast<float>(viewport_.width / 2 - px * ratio * scale_),
                                          static_cast<float>(viewport_.height / 2 - py * ratio * scale_)},
                                     scale(), info_.fit, viewport_);
   tx_ = t.x;
   ty_ = t.y;
+  return true;
 }
 
 void Zoom::jumpToTarget() {
@@ -102,8 +89,8 @@ double Zoom::shownScale(double raw) const {
 
 double Zoom::rawFromShown(double shown) const {
   const double hi = std::max(1.0, static_cast<double>(info_.maxScale));
-  if (shown > hi) return hi * (1 + inverseRubber(shown / hi - 1, rubberLimit_, rubberConstant_));
-  if (shown < 1) return 1 + inverseRubber(shown - 1, rubberLimit_, rubberConstant_);
+  if (shown > hi) return hi * (1 + inverseRubberBand(shown / hi - 1, rubberLimit_, rubberConstant_));
+  if (shown < 1) return 1 + inverseRubberBand(shown - 1, rubberLimit_, rubberConstant_);
   return shown;
 }
 
@@ -131,8 +118,8 @@ double Zoom::shownAxis(double raw, double lo, double hi, double dimension) const
 }
 
 double Zoom::rawAxis(double shown, double lo, double hi, double dimension) const {
-  if (shown > hi) return hi + inverseRubber(shown - hi, dimension, rubberConstant_);
-  if (shown < lo) return lo + inverseRubber(shown - lo, dimension, rubberConstant_);
+  if (shown > hi) return hi + inverseRubberBand(shown - hi, dimension, rubberConstant_);
+  if (shown < lo) return lo + inverseRubberBand(shown - lo, dimension, rubberConstant_);
   return shown;
 }
 
@@ -188,7 +175,17 @@ double Zoom::rawScaleVelocity(double time) const {
   return stt < 1e-12 ? 0 : str / stt;
 }
 
-void Zoom::beginPan(float carriedExcess) {
+void Zoom::beginPan(PagerSides sides, bool afterPinch) {
+  double loX, hiX, loY, hiY;
+  bounds(scale_, loX, hiX, loY, hiY);
+  const int32_t side = tx_ > hiX ? 1 : tx_ < loX ? -1 : 0;
+  pinchedPastSide_ = afterPinch ? side : 0;
+  rebasePan(0);
+  const bool toPager = !afterPinch && ((side > 0 && sides.positive) || (side < 0 && sides.negative));
+  if (toPager) panRawX_ = tx_;
+}
+
+void Zoom::rebasePan(float carriedExcess) {
   stop();
   pinching_ = false;
   panning_ = true;
@@ -198,16 +195,18 @@ void Zoom::beginPan(float carriedExcess) {
   panRawY_ = rawAxis(ty_, loY, hiY, viewport_.height);
 }
 
-float Zoom::panBy(Vec2 delta, bool handOffPositive, bool handOffNegative) {
+float Zoom::panBy(Vec2 delta, PagerSides sides) {
   if (!panning_) return 0;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
   const double rawX = panRawX_ + delta.x;
+  const bool cameBack = pinchedPastSide_ > 0 ? rawX <= hiX : rawX >= loX;
+  if (cameBack) pinchedPastSide_ = 0;
   float excess = 0;
-  if (rawX > hiX && handOffPositive) {
+  if (rawX > hiX && sides.positive && pinchedPastSide_ <= 0) {
     tx_ = hiX;
     excess = static_cast<float>(rawX - hiX);
-  } else if (rawX < loX && handOffNegative) {
+  } else if (rawX < loX && sides.negative && pinchedPastSide_ >= 0) {
     tx_ = loX;
     excess = static_cast<float>(rawX - loX);
   } else {
@@ -326,8 +325,35 @@ void Zoom::stop() {
   ySpring_.mode = Motion::Mode::Idle;
 }
 
-bool Zoom::stepMotion(Motion& m, double& value, double time, double threshold) const {
+void Zoom::land() {
+  auto end = [](Motion& m, double& value) {
+    if (m.mode == Motion::Mode::Spring) value = m.target;
+    m.mode = Motion::Mode::Idle;
+  };
+  end(scaleSpring_, scale_);
+  end(xSpring_, tx_);
+  end(ySpring_, ty_);
+  raw_ = scale_;
+}
+
+double Zoom::motionLeft(const Motion& m, double time) const {
   const double t = std::max(0.0, time - m.t0);
+  if (m.mode == Motion::Mode::Spring) return springAmplitude(m.from - m.target, m.v0, t, response_, 1);
+  if (m.mode != Motion::Mode::Decay) return 0;
+  const double k = 1000 * std::log(std::clamp(decelerationRate_, 1e-6, 0.999999));
+  return std::abs(decayVelocity(m.v0, decelerationRate_, t) / k);
+}
+
+float Zoom::remainingDistance(double time) const {
+  const double scale = motionLeft(scaleSpring_, time);
+  const double x = motionLeft(xSpring_, time) + scale * info_.fit.width;
+  const double y = motionLeft(ySpring_, time) + scale * info_.fit.height;
+  return static_cast<float>(std::max(x, y));
+}
+
+bool Zoom::stepMotion(Motion& m, double& value, double time, double threshold) const {
+  m.t0 = std::min(m.t0, time);
+  const double t = time - m.t0;
   if (m.mode == Motion::Mode::Decay) {
     const double k = 1000 * std::log(std::clamp(decelerationRate_, 1e-6, 0.999999));
     const double position = m.from + decayOffset(m.v0, decelerationRate_, t);

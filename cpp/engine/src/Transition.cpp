@@ -8,6 +8,9 @@ namespace imagepreview {
 
 namespace {
 
+// A flight bent later than this lands on its new end at once.
+constexpr double kMinRemaining = 0.001;
+
 float lerp(float a, float b, double p) { return static_cast<float>(a + (b - a) * p); }
 
 }  // namespace
@@ -17,6 +20,22 @@ Pose scaledAround(const Pose& pose, Vec2 center, float factor) {
   p.translateX = center.x * (1 - factor) + pose.translateX * factor;
   p.translateY = center.y * (1 - factor) + pose.translateY * factor;
   p.scale = pose.scale * factor;
+  return p;
+}
+
+Pose reshaped(const Pose& pose, const Rect& before, const Rect& after) {
+  if (before.width <= 0 || before.height <= 0 || after.width <= 0 || after.height <= 0) return pose;
+  const float width = before.width * pose.scale;
+  const float height = before.height * pose.scale;
+  Pose p = pose;
+  p.scale = std::min(width / after.width, height / after.height);
+  if (p.scale <= 0) return pose;
+  p.translateX = pose.translateX + (width - after.width * p.scale) / 2;
+  p.translateY = pose.translateY + (height - after.height * p.scale) / 2;
+  const float ratio = pose.scale / p.scale;
+  p.clip = Rect{pose.clip.x * ratio + (pose.translateX - p.translateX) / p.scale,
+                pose.clip.y * ratio + (pose.translateY - p.translateY) / p.scale, pose.clip.width * ratio,
+                pose.clip.height * ratio};
   return p;
 }
 
@@ -65,7 +84,8 @@ void Transition::apply(double p) {
 
 bool Transition::step(double time) {
   if (!animating_) return false;
-  const double t = std::max(0.0, time - t0_);
+  t0_ = std::min(t0_, time);
+  const double t = time - t0_;
   if (timed_) {
     if (duration_ <= 0 || t >= duration_) {
       animating_ = false;
@@ -82,6 +102,19 @@ bool Transition::step(double time) {
   }
   apply(std::clamp(1 + springValue(-1, v0_, t, response_, 1), 0.0, 1.0));
   return false;
+}
+
+void Transition::retarget(const Pose& now, const Pose& to) {
+  if (!animating_) return;
+  const double left = std::max(kMinRemaining, 1 - progress_);
+  auto start = [left](float value, float end) { return static_cast<float>(end + (value - end) / left); };
+  from_.scale = start(now.scale, to.scale);
+  from_.translateX = start(now.translateX, to.translateX);
+  from_.translateY = start(now.translateY, to.translateY);
+  from_.clip = Rect{start(now.clip.x, to.clip.x), start(now.clip.y, to.clip.y), start(now.clip.width, to.clip.width),
+                    start(now.clip.height, to.clip.height)};
+  to_ = to;
+  apply(progress_);
 }
 
 void Transition::finish() {

@@ -13,13 +13,14 @@ class Pager {
   void beginDrag();
   // Moves the strip by dx points of finger travel from where the drag began.
   void dragBy(float dx);
-  // Restarts the drag from the current position, for a new finger taking over.
+  // Follows a new finger from the current position, within the same drag.
   void rebase();
   // Picks the target page from the drag and the finger velocity in points per second, then settles.
   void release(float velocityX, double time);
   // Springs back to the page the drag started from.
   void cancelDrag(double time);
   void goTo(int32_t index, bool animated, double time);
+  // Puts the strip on its target page and ends any drag or settle.
   void jumpToTarget();
   // Freezes a running settle where its last step left it, keeping its target.
   void stop();
@@ -39,6 +40,7 @@ class Pager {
   void settleTo(int32_t target, double velocity, double time);
   double velocityAt(double time) const;
   double shown(double raw) const;
+  double rawFromShown(double shown) const;
 
   double commitFraction_ = 0.3333;
   double commitVelocity_ = 650;
@@ -53,7 +55,9 @@ class Pager {
   double raw_ = 0;
   int32_t target_ = 0;
   int32_t base_ = 0;
+  double dragOrigin_ = 0;
   double dragStart_ = 0;
+  double dragTravel_ = 0;
   bool dragging_ = false;
   bool frozen_ = false;
   bool animating_ = false;

@@ -44,6 +44,8 @@ class Dismiss {
   bool animating() const { return springing_ || flying_; }
   bool flying() const { return flying_; }
   float flyProgress(double time) const;
+  // Upper bound in points of the distance a running spring back still travels from time on.
+  float remainingDistance(double time) const;
   // Point the content shrinks around.
   Vec2 center() const { return Vec2{viewport_.width / 2, viewport_.height / 2}; }
 

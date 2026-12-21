@@ -199,14 +199,14 @@ class Engine {
 
   void openFrom(const TriggerRect& trigger, double time);
   void openWithoutTrigger(double time);
-  // Takes effect only between CloseRequested and the next frame, which starts the close.
+  // Where the close lands. Counts only between CloseRequested and the next frame, which starts the close. Ignored at any other time.
   void setCloseTarget(const TriggerRect* target);
   // GoTo and JumpTo take the index as argument, the others ignore it. Close always closes.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);
   void wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
 
-  // Advances to the time the next frame shows. Returns whether more frames are needed. Time never runs backward: an earlier time counts as the latest one seen.
+  // Advances to the time the next frame shows. Returns whether more frames are needed. Time never runs backward: an earlier time counts as the latest one seen, unless it is over a second behind, which means an input carried a wrong time.
   bool frame(double time);
 
   const Output& output() const;

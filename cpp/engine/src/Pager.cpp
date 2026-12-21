@@ -22,9 +22,12 @@ void Pager::configure(const Config& c) {
 }
 
 void Pager::setLayout(float stride, int32_t count, bool rtl) {
+  const double before = stride_;
   stride_ = std::max(0.0f, stride);
   count_ = std::max(0, count);
   rtl_ = rtl;
+  // The finger's travel is another share of a page now, so the drag starts over from the shown position.
+  if (dragging_ && stride_ > 0 && stride_ != before) dragStart_ = raw_ - (rtl_ ? 1 : -1) * dragTravel_ / stride_;
   const int32_t last = std::max(0, count_ - 1);
   if (target_ > last) {
     target_ = last;
@@ -40,17 +43,32 @@ double Pager::shown(double raw) const {
   return raw;
 }
 
+double Pager::rawFromShown(double shown) const {
+  const double last = std::max(0, count_ - 1);
+  if (stride_ <= 0) return shown;
+  if (shown < 0) return -inverseRubberBand(-shown * stride_, stride_, rubberConstant_) / stride_;
+  if (shown > last) return last + inverseRubberBand((shown - last) * stride_, stride_, rubberConstant_) / stride_;
+  return shown;
+}
+
 void Pager::beginDrag() {
+  // A drag that catches a jump over several pages counts from the next page on its way.
+  if (std::abs(target_ - position_) > 1) {
+    target_ = static_cast<int32_t>(target_ > position_ ? std::ceil(position_) : std::floor(position_));
+  }
   animating_ = false;
   frozen_ = false;
   dragging_ = true;
   base_ = target_;
-  dragStart_ = position_;
-  raw_ = position_;
+  raw_ = rawFromShown(position_);
+  dragOrigin_ = raw_;
+  dragStart_ = raw_;
+  dragTravel_ = 0;
 }
 
 void Pager::dragBy(float dx) {
   if (!dragging_ || stride_ <= 0) return;
+  dragTravel_ = dx;
   const double forward = rtl_ ? 1 : -1;
   double raw = dragStart_ + forward * dx / stride_;
   if (base_ - 1 >= 0) raw = std::max(raw, static_cast<double>(base_ - 1));
@@ -62,6 +80,7 @@ void Pager::dragBy(float dx) {
 void Pager::rebase() {
   if (!dragging_) return;
   dragStart_ = raw_;
+  dragTravel_ = 0;
 }
 
 void Pager::release(float velocityX, double time) {
@@ -72,7 +91,7 @@ void Pager::release(float velocityX, double time) {
   int32_t target = base_;
   if (std::abs(forwardVelocity) > commitVelocity_) {
     const bool forward = forwardVelocity > 0;
-    const double dragged = raw_ - dragStart_;
+    const double dragged = raw_ - dragOrigin_;
     const bool reverses = forward ? dragged < 0 : dragged > 0;
     // A fling along the drag moves one page from the base, a fling against it lands on the nearest page its way.
     if (!reverses) {
@@ -113,6 +132,7 @@ void Pager::goTo(int32_t index, bool animated, double time) {
 void Pager::jumpToTarget() {
   position_ = target_;
   raw_ = target_;
+  dragging_ = false;
   animating_ = false;
   frozen_ = false;
 }
@@ -149,7 +169,8 @@ float Pager::remainingDistance(double time) const {
 
 bool Pager::step(double time) {
   if (!animating_) return false;
-  const double t = std::max(0.0, time - t0_);
+  t0_ = std::min(t0_, time);
+  const double t = time - t0_;
   const double x0 = from_ - target_;
   const double amplitude = springAmplitude(x0, v0_, t, response_, 1) * stride_;
   if (amplitude < kSettlePosition || stride_ <= 0) {

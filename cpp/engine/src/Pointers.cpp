@@ -70,6 +70,13 @@ void PointerTracker::clear() {
   for (Pointer& p : pointers_) p.active = false;
 }
 
+void PointerTracker::rebase() {
+  for (Pointer& p : pointers_) {
+    p.down = p.last;
+    p.travel = 0;
+  }
+}
+
 int32_t PointerTracker::count() const {
   int32_t n = 0;
   for (const Pointer& p : pointers_) n += p.active ? 1 : 0;

@@ -79,4 +79,12 @@ describe('commands and wheel', () => {
     t.settle();
     expect(t.out().currentIndex).toBe(70000);
   });
+
+  it('says which page a jump landed on', () => {
+    const t = makeEngine();
+    t.engine.command(Command.JumpTo, 3, now(t));
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 3 }),
+    ]);
+  });
 });

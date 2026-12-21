@@ -40,6 +40,7 @@ struct TapState {
   Vec2 point{0, 0};
   bool secondTap = false;
   bool multiTouch = false;
+  bool moved = false;
   bool caughtMotion = false;
   bool silent = false;
   bool longPressArmed = false;
@@ -61,6 +62,7 @@ struct EngineState {
   int32_t eventCount = 0;
   Vec2 releaseVelocity{0, 0};
   double lastTime = 0;
+  double touchTime = 0;
 
   PointerTracker pointers;
   Gesture gesture = Gesture::None;
@@ -73,6 +75,7 @@ struct EngineState {
   Chrome chrome;
   bool hasCloseTarget = false;
   TriggerRect closeTarget{};
+  bool landsOnTarget = false;
   bool backActive = false;
   float backProgress = 0;
   bool backSpringing = false;
@@ -83,6 +86,7 @@ struct EngineState {
   float panExcess = 0;
   bool zoomCaught = false;
   bool closing = false;
+  bool closed = false;
   bool closePending = false;
   bool finishCloseNow = false;
   CloseReason closeReason = CloseReason::None;
@@ -102,11 +106,18 @@ struct EngineState {
   Pose fitPose() const;
   Pose gesturePose() const;
   Pose currentPose() const;
+  Pose withBack(const Pose& pose) const;
   Pose triggerPose(const TriggerRect& trigger) const;
   bool inputLocked() const;
   bool openingFlight() const;
   double advanceClock(double time);
+  void advanceFrameClock(double time);
+  void setZoomPage(int32_t i);
+  PagerSides pagerSides() const;
   void resetForOpen();
+  // Lands the open flight, and starts any gesture from where the fingers are now.
+  void landOpening();
+  void step(double time);
   void openFrom(const TriggerRect& trigger, double time);
   void openPlain(double time);
   void onBack(BackPhase phase, float progress, double time);
@@ -114,9 +125,14 @@ struct EngineState {
   void stepTransition(double time);
   void settlePager();
   void finishClose();
+  // Ends the viewer: nothing moves, reports or asks for frames until the next open.
+  void emitClosed();
   void onViewport(Size size, Insets insets);
   void onItems(int32_t count, int32_t index, bool currentReplaced);
+  void onItemSize(int32_t index, Size size);
   void onItemZoomable(int32_t index, bool zoomable);
+  // Keeps an open or close flight continuous after the current item's fit box changed from before.
+  void reshapeFlight(const Rect& before);
   void onCommand(Command command, int32_t argument, double time);
   void onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
   Rect contentRect(int32_t i) const;
@@ -132,7 +148,7 @@ struct EngineState {
   void onTap(const PointerSample& sample);
   void decideClaim();
   void processTimers(double time);
-  // Stops running animations where they are and returns whether anything was moving.
+  // Stops running animations where they are and returns whether anything was visibly moving.
   bool interrupt(double time);
   void stepPager(double time);
   void stepZoom(double time);
@@ -142,7 +158,9 @@ struct EngineState {
   void startPinch(bool fromDown);
   void movePinch(double time);
   void endPinch(double time);
-  void startPan(int32_t id, bool fromDown);
+  void startPan(int32_t id, bool afterPinch);
+  // Goes on with a running pinch, pan or one-finger zoom after the layout changed under it.
+  void restartZoomGesture();
   void movePan();
   void endPan(Vec2 velocity, Vec2 focus, double time);
   void doubleTap(double time);

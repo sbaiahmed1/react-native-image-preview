@@ -1,5 +1,5 @@
 import { makeEngine } from './harness';
-import { Claim, Command, EventType } from '../types';
+import { Claim, Command, EventType, PointerPhase } from '../types';
 
 describe('pointers', () => {
   it('fires a single tap after the double tap timeout', () => {
@@ -98,5 +98,46 @@ describe('pointers', () => {
     expect(order.slice(order.indexOf(EventType.Closed))).toEqual([
       EventType.Closed,
     ]);
+  });
+
+  it('does not turn a quick tap that arrives late into a long press', () => {
+    const t = makeEngine();
+    t.now = 1000;
+    t.frame();
+    const p = { id: 1, x: 195, y: 422 };
+    t.engine.pointer(PointerPhase.Down, [{ ...p, time: 0.45 }]);
+    t.engine.pointer(PointerPhase.Up, [{ ...p, time: 0.5 }]);
+    t.advance(400);
+    expect(t.eventsOf(EventType.LongPress)).toHaveLength(0);
+    expect(t.eventsOf(EventType.SingleTap)).toHaveLength(1);
+  });
+
+  it.each<[string, number, number]>([
+    ['down', 1e6, 0.03],
+    ['up', 0.02, 1e6],
+  ])('keeps working after a touch with a wrong %s time', (_, down, up) => {
+    const t = makeEngine();
+    const p = { id: 1, x: 195, y: 422 };
+    t.engine.pointer(PointerPhase.Down, [{ ...p, time: down }]);
+    t.engine.pointer(PointerPhase.Up, [{ ...p, time: up }]);
+    t.now = 40;
+    t.advance(400);
+    t.settle();
+    const taps = t.eventsOf(EventType.SingleTap).length;
+    t.tap([195, 422]);
+    t.advance(400);
+    expect(t.eventsOf(EventType.SingleTap)).toHaveLength(taps + 1);
+    t.engine.command(Command.Close, 0, t.now / 1000);
+    t.settle();
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
+  it('finishes a page change released with a wrong time', () => {
+    const t = makeEngine();
+    t.drag([350, 422], [150, 422], 200, { release: false });
+    t.engine.pointer(PointerPhase.Up, [{ id: 1, x: 150, y: 422, time: 1e6 }]);
+    t.advance(16);
+    t.settle();
+    expect(t.out().pagerPosition).toBe(1);
   });
 });

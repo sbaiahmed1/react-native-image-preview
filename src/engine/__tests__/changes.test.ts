@@ -61,4 +61,58 @@ describe('size and item changes', () => {
       expect.objectContaining({ index: 2 }),
     ]);
   });
+
+  it('keeps a page drag under the finger across a rotation', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([300, 422], [200, 422], 200, { release: false });
+    const before = t.out().pagerPosition;
+    t.setViewport(844, 390);
+    t.now += 8;
+    t.move([[1, [199, 422]]]);
+    expect(t.out().pagerPosition).toBeCloseTo(before + 1 / 864, 3);
+  });
+
+  it('keeps a pinch going when the photo size arrives', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.pinch([195, 422], 100, 150, 200, { release: false });
+    t.engine.setItemSize(0, 4000, 3000);
+    const before = t.page();
+    expect(before.scale).toBeCloseTo(1.5, 2);
+    t.now += 8;
+    t.move([
+      [1, [195 - 76, 422]],
+      [2, [195 + 76, 422]],
+    ]);
+    expect(Math.abs(t.page().scale - before.scale)).toBeLessThan(0.05);
+    t.now += 8;
+    t.move([
+      [1, [195 - 112.5, 422]],
+      [2, [195 + 112.5, 422]],
+    ]);
+    expect(t.page().scale).toBeCloseTo(2.25, 1);
+  });
+
+  it('keeps a pan going when the photo size arrives', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.pinch([195, 422], 100, 250, 200);
+    t.settle();
+    t.drag([200, 422], [230, 422], 100, { release: false });
+    t.engine.setItemSize(0, 4000, 3000);
+    const before = t.page().translateX;
+    t.now += 8;
+    t.move([[1, [250, 422]]]);
+    expect(t.page().translateX).toBeCloseTo(before + 20, 0);
+  });
+
+  it('keeps a one-finger zoom going when the photo size arrives', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.tap([195, 422]);
+    t.advance(60);
+    t.drag([195, 422], [195, 482], 200, { release: false });
+    t.engine.setItemSize(0, 4000, 3000);
+    const before = t.page().scale;
+    t.now += 8;
+    t.move([[1, [195, 512]]]);
+    expect(t.page().scale).toBeCloseTo(before * Math.exp(30 * 0.008), 1);
+  });
 });

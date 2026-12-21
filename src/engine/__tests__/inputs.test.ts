@@ -1,6 +1,6 @@
-import { makeEngine, testModule } from './harness';
+import { makeEngine, testModule, THUMBNAIL } from './harness';
 import { Engine } from '../Engine';
-import { PointerPhase } from '../types';
+import { BackPhase, Command, PointerPhase } from '../types';
 
 describe('input hardening', () => {
   it('keeps outputs finite for NaN input', () => {
@@ -26,12 +26,36 @@ describe('input hardening', () => {
     );
     o.frame();
     expect(Number.isFinite(o.page().translateX)).toBe(true);
-    const v = makeEngine();
-    v.engine.setViewport(Number.NaN, 844);
-    v.frame();
-    for (const page of v.out().pages.slice(0, v.out().mountedCount)) {
-      expect(Number.isFinite(page.translateX)).toBe(true);
-    }
+  });
+
+  it('keeps outputs finite for a viewport that is not a number', () => {
+    const t = makeEngine();
+    t.engine.setViewport(Number.NaN, 844);
+    t.drag([195, 422], [195, 522], 200, { release: false });
+    expect(Number.isFinite(t.page().translateX)).toBe(true);
+    expect(Number.isFinite(t.page().scale)).toBe(true);
+  });
+
+  it('keeps moving when a pointer time is not a number', () => {
+    const t = makeEngine();
+    t.drag([350, 422], [150, 422], 200, { release: false });
+    t.engine.pointer(PointerPhase.Up, [
+      { id: 1, x: 150, y: 422, time: Number.NaN },
+    ]);
+    t.settle();
+    expect(t.out().pagerPosition).toBe(1);
+  });
+
+  it('fades out when the close target has no size', () => {
+    const t = makeEngine();
+    t.engine.command(Command.Close, 0, 0);
+    t.engine.setCloseTarget({
+      ...THUMBNAIL,
+      drawn: { x: 20, y: 100, width: 0, height: Number.NaN },
+    });
+    t.settle();
+    expect(t.out().contentOpacity).toBe(0);
+    expect(t.page().scale).toBeCloseTo(0.95, 2);
   });
 
   it('ignores a pointer id that is not a number', () => {
@@ -46,6 +70,30 @@ describe('input hardening', () => {
   it('throws a clear error when used after destroy', () => {
     const e = new Engine(testModule());
     e.destroy();
-    expect(() => e.output()).toThrow('destroyed');
+    const calls: Array<() => unknown> = [
+      () => e.setConfig({ touchSlop: 8 }),
+      () => e.setViewport(390, 844),
+      () => e.setLayoutDirection(true),
+      () => e.setReduceMotion(true),
+      () => e.setItems(1, 0),
+      () => e.setItemSize(0, 10, 10),
+      () => e.setItemZoomable(0, true),
+      () => e.pointer(PointerPhase.Down, []),
+      () => e.childClaimed(true),
+      () => e.openFrom(THUMBNAIL, 0),
+      () => e.openWithoutTrigger(0),
+      () => e.setCloseTarget(null),
+      () => e.setCloseTarget(THUMBNAIL),
+      () => e.command(Command.Next, 0, 0),
+      () => e.back(BackPhase.Start, 0, 0),
+      () => e.wheel(0, 1, 0, 0, true, 0),
+      () => e.frame(0),
+      () => e.output(),
+      () => e.drainEvents(),
+      () => e.fitInfo(0),
+      () => e.releaseVelocity(),
+    ];
+    for (const call of calls) expect(call).toThrow('destroyed');
+    expect(() => e.destroy()).not.toThrow();
   });
 });

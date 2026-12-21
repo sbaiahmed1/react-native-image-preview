@@ -19,6 +19,9 @@ struct Pose {
 // Scales a pose around a point, keeping its clip in content coordinates.
 Pose scaledAround(const Pose& pose, Vec2 center, float factor);
 
+// The same picture on screen after its fit box changes shape: the new box sits where the content drew inside the old one.
+Pose reshaped(const Pose& pose, const Rect& before, const Rect& after);
+
 // Moves the pose of an open or close from a start to an end, by a spring that carries velocity or by a linear timed fade.
 class Transition {
  public:
@@ -29,6 +32,8 @@ class Transition {
   void startTimed(TransitionPhase phase, const Pose& from, const Pose& to, double duration, double time);
   // Advances to time and returns true when it lands on its end pose.
   bool step(double time);
+  // Bends a running flight so it passes through now at its current progress and ends on to.
+  void retarget(const Pose& now, const Pose& to);
   // Lands on the end pose at once.
   void finish();
   // Hands the outputs back to the gestures.
@@ -39,6 +44,7 @@ class Transition {
   TransitionPhase phase() const { return phase_; }
   float progress() const { return static_cast<float>(progress_); }
   const Pose& pose() const { return pose_; }
+  const Pose& end() const { return to_; }
 
  private:
   void apply(double p);
