@@ -94,7 +94,8 @@ void EngineState::updateOutput() {
   o.transitionProgress = 0;
   o.clipRect = Rect{0, 0, 0, 0};
   o.cornerRadius = 0;
-  const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning;
+  const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning ||
+                       gesture == Gesture::OneFingerZoom;
   o.claim = claimed ? Claim::Claimed : Claim::Undecided;
   o.needsFrame = needsFrame() ? 1 : 0;
 }

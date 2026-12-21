@@ -24,6 +24,7 @@ enum class Gesture {
   Paging,
   Pinching,
   Panning,
+  OneFingerZoom,
   Locked,
   LongPressed,
 };
@@ -98,6 +99,8 @@ struct EngineState {
   void startPan(int32_t id, bool fromDown);
   void movePan();
   void endPan(Vec2 velocity, Vec2 focus, double time);
+  void doubleTap(double time);
+  void moveOneFingerZoom(double time);
   void requestClose(CloseReason reason, double time);
   void emitSingleTap();
 };

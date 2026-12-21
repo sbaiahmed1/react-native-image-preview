@@ -14,8 +14,8 @@ class Zoom {
   void setLayout(const FitInfo& info, Size viewport);
   int32_t page() const { return page_; }
 
-  // Starts a pinch with the content point under centroid pinned to the centroid.
-  void beginPinch(Vec2 centroid, float distance);
+  // Starts a pinch with the content point under centroid pinned to the centroid. Below fit it reports close progress when reportsClose is set.
+  void beginPinch(Vec2 centroid, float distance, bool reportsClose);
   void pinchTo(Vec2 centroid, float distance, double time);
   // Scale change per second over the last moments of the pinch.
   double rawScaleVelocity(double time) const;
@@ -27,8 +27,10 @@ class Zoom {
   // Ends a pan: glides with velocity and bounces at the edges, or springs back into bounds. The x axis stays put when the pager took the excess.
   void endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time);
 
-  // Springs scale and translation into bounds around focus, carrying the scale velocity.
+  // Springs scale and translation into bounds around focus, carrying the scale velocity. A scale near fit lands on fit.
   void settle(Vec2 focus, double scaleVelocity, double time);
+  // Settles when the content rests out of bounds or close to fit, and returns whether it started.
+  bool settleIfNeeded(Vec2 focus, double time);
   // Animates to scale with the content point under focus staying there, clamped to the edges.
   void animateTo(float scale, Vec2 focus, double time);
   // Freezes any animation where its last step left it.
@@ -61,6 +63,8 @@ class Zoom {
     bool active() const { return mode != Mode::Idle; }
   };
 
+  bool nearFit() const;
+  bool outOfBounds() const;
   double shownScale(double raw) const;
   double rawFromShown(double shown) const;
   void bounds(double scale, double& loX, double& hiX, double& loY, double& hiY) const;
@@ -77,6 +81,7 @@ class Zoom {
   double closeScale_ = 0.75;
   double velocityWindow_ = 0.08;
   double decelerationRate_ = 0.998;
+  double nearFitSnap_ = 0.03;
 
   int32_t page_ = -1;
   FitInfo info_{Rect{0, 0, 0, 0}, 1, 1, 1};
@@ -88,6 +93,7 @@ class Zoom {
   double ty_ = 0;
 
   bool pinching_ = false;
+  bool reportsClose_ = true;
   double pinchStartRaw_ = 1;
   double pinchStartDistance_ = 1;
   Vec2 pinchContentPoint_{0, 0};

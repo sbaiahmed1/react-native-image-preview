@@ -29,6 +29,7 @@ void Zoom::configure(const Config& c) {
   closeScale_ = c.pinchCloseScale;
   velocityWindow_ = c.velocityWindow;
   decelerationRate_ = c.decelerationRate;
+  nearFitSnap_ = c.nearFitSnap;
 }
 
 void Zoom::setPage(int32_t page, const FitInfo& info, Size viewport) {
@@ -105,9 +106,10 @@ double Zoom::rawAxis(double shown, double lo, double hi, double dimension) const
   return shown;
 }
 
-void Zoom::beginPinch(Vec2 centroid, float distance) {
+void Zoom::beginPinch(Vec2 centroid, float distance, bool reportsClose) {
   stop();
   pinching_ = true;
+  reportsClose_ = reportsClose;
   panning_ = false;
   pinchStartRaw_ = rawFromShown(scale_);
   raw_ = pinchStartRaw_;
@@ -188,7 +190,7 @@ float Zoom::panBy(Vec2 delta, bool handOffPositive, bool handOffNegative) {
 void Zoom::endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time) {
   panning_ = false;
   const double hi = std::max(1.0, static_cast<double>(info_.maxScale));
-  if (scale_ < 1 || scale_ > hi) {
+  if (scale_ < 1 || scale_ > hi || nearFit()) {
     settle(focus, 0, time);
     return;
   }
@@ -213,7 +215,8 @@ void Zoom::settle(Vec2 focus, double scaleVelocity, double time) {
   settleScale0_ = scale_;
   pinching_ = false;
   panning_ = false;
-  const double target = std::clamp(scale_, 1.0, std::max(1.0, static_cast<double>(info_.maxScale)));
+  double target = std::clamp(scale_, 1.0, std::max(1.0, static_cast<double>(info_.maxScale)));
+  if (target - 1 < nearFitSnap_) target = 1;
   const double px = (focus.x - tx_) / scale_;
   const double py = (focus.y - ty_) / scale_;
   const Vec2 t = clampedTranslation(
@@ -221,6 +224,23 @@ void Zoom::settle(Vec2 focus, double scaleVelocity, double time) {
       static_cast<float>(target), info_.fit, viewport_);
   const double v = target == scale_ ? 0 : scaleVelocity;
   startSprings(target, t.x, t.y, v, -px * v, -py * v, time);
+}
+
+bool Zoom::nearFit() const { return scale_ != 1 && std::abs(scale_ - 1) < nearFitSnap_; }
+
+bool Zoom::outOfBounds() const {
+  const double hi = std::max(1.0, static_cast<double>(info_.maxScale));
+  if (scale_ < 1 || scale_ > hi) return true;
+  double loX, hiX, loY, hiY;
+  bounds(scale_, loX, hiX, loY, hiY);
+  const double e = kSettlePosition;
+  return tx_ < loX - e || tx_ > hiX + e || ty_ < loY - e || ty_ > hiY + e;
+}
+
+bool Zoom::settleIfNeeded(Vec2 focus, double time) {
+  if (animating() || pinching_ || panning_ || !(outOfBounds() || nearFit())) return false;
+  settle(focus, 0, time);
+  return true;
 }
 
 void Zoom::animateTo(float scale, Vec2 focus, double time) {
@@ -296,7 +316,7 @@ bool Zoom::animating() const { return scaleSpring_.active() || xSpring_.active()
 float Zoom::closeProgress() const {
   const double span = 1 - closeScale_;
   if (span <= 0) return 0;
-  if ((pinching_ || panning_) && raw_ < 1) return static_cast<float>(std::clamp((1 - raw_) / span, 0.0, 1.0));
+  if ((pinching_ || panning_) && reportsClose_ && raw_ < 1) return static_cast<float>(std::clamp((1 - raw_) / span, 0.0, 1.0));
   if (animating() && scale_ < 1 && settleScale0_ < 1) {
     return static_cast<float>(settleProgress0_ * std::clamp((1 - scale_) / (1 - settleScale0_), 0.0, 1.0));
   }
