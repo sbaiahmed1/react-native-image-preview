@@ -131,6 +131,12 @@ void Dismiss::reset() {
   flyProgress_ = 0;
 }
 
+void Dismiss::finishFly() {
+  if (!flying_) return;
+  flying_ = false;
+  flyProgress_ = 1;
+}
+
 float Dismiss::flyProgress(double time) const {
   if (!flying_) return flyProgress_;
   if (flyExitTime_ <= 0) return 1;

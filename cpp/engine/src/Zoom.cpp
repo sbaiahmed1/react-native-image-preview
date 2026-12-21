@@ -40,15 +40,45 @@ void Zoom::setPage(int32_t page, const FitInfo& info, Size viewport) {
 }
 
 void Zoom::setLayout(const FitInfo& info, Size viewport) {
+  const Rect& a = info_.fit;
+  const Rect& b = info.fit;
+  const bool sameFit = a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+  if (sameFit && info.maxScale == info_.maxScale && viewport.width == viewport_.width &&
+      viewport.height == viewport_.height) {
+    return;
+  }
+  jumpToTarget();
+  const double px = (viewport_.width / 2 - tx_) / scale_;
+  const double py = (viewport_.height / 2 - ty_) / scale_;
+  const double ratio = a.width > 0 ? b.width / a.width : 1;
   info_ = info;
   viewport_ = viewport;
-  if (atFit() && !animating() && !pinching_ && !panning_) {
+  pinching_ = false;
+  panning_ = false;
+  scale_ = std::clamp(scale_, 1.0, std::max(1.0, static_cast<double>(info_.maxScale)));
+  raw_ = scale_;
+  if (atFit() || a.width <= 0) {
     resetToFit();
     return;
   }
-  const Vec2 t = clampedTranslation(translate(), scale(), info_.fit, viewport_);
+  const Vec2 t = clampedTranslation(Vec2{static_cast<float>(viewport_.width / 2 - px * ratio * scale_),
+                                         static_cast<float>(viewport_.height / 2 - py * ratio * scale_)},
+                                    scale(), info_.fit, viewport_);
   tx_ = t.x;
   ty_ = t.y;
+}
+
+void Zoom::jumpToTarget() {
+  const double k = 1000 * std::log(std::clamp(decelerationRate_, 1e-6, 0.999999));
+  auto land = [k](Motion& m, double& value) {
+    if (m.mode == Motion::Mode::Spring) value = m.target;
+    if (m.mode == Motion::Mode::Decay) value = std::clamp(m.from - m.v0 / k, m.lo, m.hi);
+    m.mode = Motion::Mode::Idle;
+  };
+  land(scaleSpring_, scale_);
+  land(xSpring_, tx_);
+  land(ySpring_, ty_);
+  raw_ = scale_;
 }
 
 void Zoom::resetToFit() {

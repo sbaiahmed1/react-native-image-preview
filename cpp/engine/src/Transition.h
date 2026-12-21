@@ -29,6 +29,8 @@ class Transition {
   void startTimed(TransitionPhase phase, const Pose& from, const Pose& to, double duration, double time);
   // Advances to time and returns true when it lands on its end pose.
   bool step(double time);
+  // Lands on the end pose at once.
+  void finish();
   // Hands the outputs back to the gestures.
   void clear();
 

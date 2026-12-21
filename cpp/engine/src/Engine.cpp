@@ -50,11 +50,60 @@ int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size(
 int32_t EngineState::currentIndex() const { return pager.index(); }
 
 void EngineState::stepPager(double time) {
-  if (pager.step(time) && pager.index() != settledIndex) {
-    settledIndex = pager.index();
-    zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
-    emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+  if (pager.step(time)) settlePager();
+}
+
+void EngineState::settlePager() {
+  if (pager.index() == settledIndex) return;
+  settledIndex = pager.index();
+  zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+}
+
+void EngineState::finishClose() {
+  finishCloseNow = false;
+  if (dismiss.flying()) {
+    dismiss.finishFly();
+    transitionProgress = 1;
+    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+  } else if (transition.animating() && transition.phase() == TransitionPhase::Closing) {
+    transition.finish();
+    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
   }
+}
+
+void EngineState::onViewport(Size size, Insets newInsets) {
+  viewport = size;
+  insets = newInsets;
+  if (pager.animating()) {
+    pager.jumpToTarget();
+    settlePager();
+  }
+  if (zoom.animating()) {
+    zoom.jumpToTarget();
+    emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
+  }
+  if (!dismiss.dragging() && !dismiss.flying()) dismiss.reset();
+  if (transition.animating() && transition.phase() == TransitionPhase::Opening) {
+    transition.clear();
+    emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
+  }
+  if (closing) finishCloseNow = true;
+  updateLayout();
+  updateOutput();
+}
+
+void EngineState::onItems(int32_t count, int32_t index) {
+  const bool hadItems = itemCount() > 0;
+  items.resize(static_cast<size_t>(std::max(count, 0)));
+  const int32_t clamped = itemCount() == 0 ? 0 : std::clamp(index, 0, itemCount() - 1);
+  const bool changed = clamped != settledIndex;
+  updateLayout();
+  pager.goTo(clamped, false, lastTime);
+  settledIndex = pager.index();
+  if (changed) zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  if (changed && hadItems) emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+  updateOutput();
 }
 
 void EngineState::startClose(double time) {
@@ -382,12 +431,7 @@ void Engine::setConfig(const Config& config) {
 
 const Config& Engine::config() const { return state_->config; }
 
-void Engine::setViewport(Size size, Insets insets) {
-  state_->viewport = size;
-  state_->insets = insets;
-  state_->updateLayout();
-  state_->updateOutput();
-}
+void Engine::setViewport(Size size, Insets insets) { state_->onViewport(size, insets); }
 
 void Engine::setLayoutDirection(bool rtl) {
   state_->rtl = rtl;
@@ -396,14 +440,7 @@ void Engine::setLayoutDirection(bool rtl) {
 
 void Engine::setReduceMotion(bool reduceMotion) { state_->reduceMotion = reduceMotion; }
 
-void Engine::setItems(int32_t count, int32_t index) {
-  EngineState& s = *state_;
-  s.items.resize(static_cast<size_t>(std::max(count, 0)));
-  s.updateLayout();
-  s.pager.goTo(index, false, s.lastTime);
-  s.settledIndex = s.pager.index();
-  s.updateOutput();
-}
+void Engine::setItems(int32_t count, int32_t index) { state_->onItems(count, index); }
 
 void Engine::setItemSize(int32_t index, Size size) {
   EngineState& s = *state_;
@@ -445,6 +482,7 @@ bool Engine::frame(double time) {
   if (std::isfinite(time)) s.lastTime = time;
   s.processTimers(s.lastTime);
   if (s.closePending) s.startClose(s.lastTime);
+  if (s.finishCloseNow) s.finishClose();
   s.stepPager(s.lastTime);
   s.stepZoom(s.lastTime);
   s.stepDismiss(s.lastTime);

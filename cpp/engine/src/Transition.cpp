@@ -84,6 +84,12 @@ bool Transition::step(double time) {
   return false;
 }
 
+void Transition::finish() {
+  if (!animating_) return;
+  animating_ = false;
+  apply(1);
+}
+
 void Transition::clear() {
   phase_ = TransitionPhase::None;
   animating_ = false;

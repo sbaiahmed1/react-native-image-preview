@@ -27,6 +27,8 @@ class Dismiss {
   // Flies the content out of the viewport along the velocity, or along the drag when the release was slow.
   void flyOut(Vec2 velocity, double time);
   void reset();
+  // Ends a fly out where it is.
+  void finishFly();
   // Advances to time and returns true when a spring back lands, or when the fly out left the viewport with the content rect of the last step.
   bool step(double time, const Rect& contentRect);
 

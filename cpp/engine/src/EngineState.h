@@ -78,6 +78,7 @@ struct EngineState {
   float panExcess = 0;
   bool closing = false;
   bool closePending = false;
+  bool finishCloseNow = false;
   CloseReason closeReason = CloseReason::None;
   Vec2 closeVelocity{0, 0};
   TransitionPhase phase = TransitionPhase::None;
@@ -103,6 +104,10 @@ struct EngineState {
   void onBack(BackPhase phase, float progress, double time);
   void stepBack(double time);
   void stepTransition(double time);
+  void settlePager();
+  void finishClose();
+  void onViewport(Size size, Insets insets);
+  void onItems(int32_t count, int32_t index);
   Rect contentRect(int32_t i) const;
   void emit(EventType type, int32_t index, CloseReason reason, float value, float x, float y);
   bool needsFrame() const;

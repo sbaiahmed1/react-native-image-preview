@@ -10,8 +10,10 @@ class Zoom {
   void configure(const Config& config);
   // Moves the zoom to another page at fit.
   void setPage(int32_t page, const FitInfo& info, Size viewport);
-  // Takes a new fit or viewport for the same page, keeping the scale relative to fit.
+  // Takes a new fit or viewport for the same page, keeping the scale relative to fit (clamped to the new limits) and the content point at the viewport center.
   void setLayout(const FitInfo& info, Size viewport);
+  // Puts a running animation on its end value and stops it.
+  void jumpToTarget();
   int32_t page() const { return page_; }
 
   // Starts a pinch with the content point under centroid pinned to the centroid. Below fit it reports close progress when reportsClose is set.
