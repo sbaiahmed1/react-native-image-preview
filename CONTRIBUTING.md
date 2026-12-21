@@ -68,6 +68,8 @@ Remember to add tests for your change if possible. Run the unit tests by:
 yarn test
 ```
 
+The tests build the gesture engine in `cpp/engine` first, so they need [Emscripten](https://emscripten.org/docs/getting_started/downloads.html). On macOS, run `brew install emscripten`.
+
 ### Commit message convention
 
 We follow the [conventional commits specification](https://www.conventionalcommits.org/en) for our commit messages:
