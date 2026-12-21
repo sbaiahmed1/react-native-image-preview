@@ -5,8 +5,21 @@
 
 #include "EngineState.h"
 #include "Layout.h"
+#include "Physics.h"
 
 namespace imagepreview {
+
+namespace {
+
+// A close with no thumbnail to land on fades out while shrinking to this scale.
+constexpr float kFadeCloseScale = 0.95f;
+constexpr double kFadeCloseDuration = 0.2;
+// An open with no thumbnail grows from this scale while fading in.
+constexpr float kPlainOpenScale = 0.95f;
+// Predictive back fades the backdrop by this much at full progress.
+constexpr float kBackBackdropFade = 0.5f;
+
+}  // namespace
 
 EngineState::EngineState(Platform p) : platform(p), config(defaultConfig(p)) {
   applyConfig();
@@ -18,6 +31,7 @@ void EngineState::applyConfig() {
   pager.configure(config);
   zoom.configure(config);
   dismiss.configure(config);
+  transition.configure(config);
   updateLayout();
 }
 
@@ -47,7 +61,130 @@ void EngineState::startClose(double time) {
   closePending = false;
   phase = TransitionPhase::Closing;
   transitionProgress = 0;
-  if (closeReason == CloseReason::Swipe) dismiss.flyOut(closeVelocity, time);
+  const Pose from = gesturePose();
+  if (reduceMotion) {
+    Pose to = from;
+    to.opacity = 0;
+    to.backdrop = 0;
+    to.chrome = 0;
+    transition.startTimed(TransitionPhase::Closing, from, to, config.reduceMotionFadeDuration, time);
+  } else if (hasCloseTarget) {
+    const Pose to = triggerPose(closeTarget);
+    const double dx = to.translateX - from.translateX;
+    const double dy = to.translateY - from.translateY;
+    const double span = dx * dx + dy * dy;
+    const double velocity = span > 0 ? std::max(0.0, (closeVelocity.x * dx + closeVelocity.y * dy) / span) : 0;
+    transition.startSpring(TransitionPhase::Closing, from, to, velocity, time);
+  } else if (closeReason == CloseReason::Swipe) {
+    dismiss.flyOut(closeVelocity, time);
+  } else {
+    Pose to = scaledAround(from, dismiss.center(), kFadeCloseScale);
+    to.opacity = 0;
+    to.backdrop = 0;
+    to.chrome = 0;
+    transition.startTimed(TransitionPhase::Closing, from, to, kFadeCloseDuration, time);
+  }
+}
+
+void EngineState::stepTransition(double time) {
+  if (!transition.step(time)) return;
+  if (transition.phase() == TransitionPhase::Opening) {
+    transition.clear();
+    emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
+  } else {
+    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+  }
+}
+
+void EngineState::stepBack(double time) {
+  if (!backSpringing) return;
+  const double t = std::max(0.0, time - backT0);
+  if (springAmplitude(backFrom, 0, t, config.transitionSpringResponse, 1) < kSettleUnit) {
+    backProgress = 0;
+    backSpringing = false;
+    backActive = false;
+    return;
+  }
+  backProgress = static_cast<float>(springValue(backFrom, 0, t, config.transitionSpringResponse, 1));
+}
+
+void EngineState::onBack(BackPhase backPhase, float progress, double time) {
+  if (closing) return;
+  switch (backPhase) {
+    case BackPhase::Start:
+      backActive = true;
+      backSpringing = false;
+      backProgress = 0;
+      break;
+    case BackPhase::Progress:
+      if (backActive) backProgress = std::isfinite(progress) ? std::clamp(progress, 0.0f, 1.0f) : backProgress;
+      break;
+    case BackPhase::Cancel:
+      if (backActive) {
+        backSpringing = true;
+        backFrom = backProgress;
+        backT0 = time;
+      }
+      break;
+    case BackPhase::Commit:
+      requestClose(CloseReason::Back, Vec2{0, 0});
+      break;
+  }
+  updateOutput();
+}
+
+bool EngineState::inputLocked() const {
+  return closing || (transition.owns() && transition.phase() == TransitionPhase::Opening);
+}
+
+void EngineState::resetForOpen() {
+  closing = false;
+  closePending = false;
+  closeReason = CloseReason::None;
+  hasCloseTarget = false;
+  phase = TransitionPhase::None;
+  transitionProgress = 0;
+  transition.clear();
+  dismiss.reset();
+  pager.jumpToTarget();
+  settledIndex = pager.index();
+  zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
+  pointers.clear();
+  gesture = Gesture::None;
+  taps = TapState{};
+  backActive = false;
+  backSpringing = false;
+  backProgress = 0;
+}
+
+void EngineState::openFrom(const TriggerRect& trigger, double time) {
+  resetForOpen();
+  const Pose to = fitPose();
+  if (reduceMotion) {
+    Pose from = to;
+    from.opacity = 0;
+    from.backdrop = 0;
+    from.chrome = 0;
+    transition.startTimed(TransitionPhase::Opening, from, to, config.reduceMotionFadeDuration, time);
+  } else {
+    transition.startSpring(TransitionPhase::Opening, triggerPose(trigger), to, 0, time);
+  }
+  updateOutput();
+}
+
+void EngineState::openPlain(double time) {
+  resetForOpen();
+  const Pose to = fitPose();
+  Pose from = reduceMotion ? to : scaledAround(to, dismiss.center(), kPlainOpenScale);
+  from.opacity = 0;
+  from.backdrop = 0;
+  from.chrome = 0;
+  if (reduceMotion) {
+    transition.startTimed(TransitionPhase::Opening, from, to, config.reduceMotionFadeDuration, time);
+  } else {
+    transition.startSpring(TransitionPhase::Opening, from, to, 0, time);
+  }
+  updateOutput();
 }
 
 void EngineState::stepDismiss(double time) {
@@ -69,7 +206,7 @@ FitInfo EngineState::fitFor(int32_t i) const {
   return computeFit(viewport, size, config);
 }
 
-PageTransform EngineState::restingTransform(int32_t i) const {
+PageTransform EngineState::gestureTransform(int32_t i) const {
   PageTransform t{i, 1, 0, 0};
   if (i == zoom.page()) {
     const Vec2 z = zoom.translate();
@@ -86,7 +223,46 @@ PageTransform EngineState::restingTransform(int32_t i) const {
     t.translateY = c.y * (1 - s) + o.y + t.translateY * s;
     t.scale *= s;
   }
+  if (i == currentIndex() && backProgress > 0) {
+    const float s = static_cast<float>(1 - config.backShrink * backProgress);
+    const Vec2 c = dismiss.center();
+    t.translateX = c.x * (1 - s) + t.translateX * s;
+    t.translateY = c.y * (1 - s) + t.translateY * s;
+    t.scale *= s;
+  }
   return t;
+}
+
+PageTransform EngineState::restingTransform(int32_t i) const {
+  if (i == currentIndex() && transition.owns()) {
+    const Pose& p = transition.pose();
+    return PageTransform{i, p.scale, p.translateX, p.translateY};
+  }
+  return gestureTransform(i);
+}
+
+Pose EngineState::fitPose() const {
+  const Rect fit = fitFor(currentIndex()).fit;
+  return Pose{1, fit.x, fit.y, Rect{0, 0, fit.width, fit.height}, 0, 1, 1, 1};
+}
+
+Pose EngineState::gesturePose() const {
+  const int32_t i = currentIndex();
+  const PageTransform t = gestureTransform(i);
+  const Rect fit = fitFor(i).fit;
+  const float backdrop = dismiss.backdrop() * (1 - kBackBackdropFade * backProgress);
+  return Pose{t.scale, t.translateX, t.translateY, Rect{0, 0, fit.width, fit.height}, 0, backdrop, dismiss.chrome(), 1};
+}
+
+Pose EngineState::currentPose() const { return transition.owns() ? transition.pose() : gesturePose(); }
+
+Pose EngineState::triggerPose(const TriggerRect& trigger) const {
+  const Rect fit = fitFor(currentIndex()).fit;
+  const float s = fit.width > 0 && trigger.drawn.width > 0 ? trigger.drawn.width / fit.width : 1;
+  const Rect& d = trigger.drawn;
+  const Rect& c = trigger.clip;
+  const Rect clip{(c.x - d.x) / s, (c.y - d.y) / s, c.width / s, c.height / s};
+  return Pose{s, d.x, d.y, clip, std::max(0.0f, trigger.cornerRadius), 0, 0, 1};
 }
 
 Rect EngineState::contentRect(int32_t i) const {
@@ -103,7 +279,7 @@ void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, f
 bool EngineState::needsFrame() const {
   const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
   return taps.pending || waitingForLongPress || pager.animating() || zoom.animating() || dismiss.animating() ||
-         closePending;
+         closePending || transition.animating() || backSpringing;
 }
 
 void EngineState::updateOutput() {
@@ -117,14 +293,15 @@ void EngineState::updateOutput() {
     const int32_t last = std::min(itemCount() - 1, center + 1);
     for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
   }
+  const Pose pose = currentPose();
   o.dismissProgress = std::max(zoom.closeProgress(), dismiss.progress());
-  o.backdropOpacity = dismiss.backdrop();
-  o.chromeVisibility = dismiss.chrome();
-  o.contentOpacity = 1;
-  o.transitionPhase = phase;
-  o.transitionProgress = transitionProgress;
-  o.clipRect = Rect{0, 0, 0, 0};
-  o.cornerRadius = 0;
+  o.backdropOpacity = pose.backdrop;
+  o.chromeVisibility = pose.chrome;
+  o.contentOpacity = pose.opacity;
+  o.transitionPhase = transition.owns() ? transition.phase() : phase;
+  o.transitionProgress = transition.owns() ? transition.progress() : transitionProgress;
+  o.clipRect = pose.clip;
+  o.cornerRadius = pose.cornerRadius;
   const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning ||
                        gesture == Gesture::OneFingerZoom || gesture == Gesture::Dismissing;
   o.claim = claimed ? Claim::Claimed : Claim::Undecided;
@@ -248,15 +425,18 @@ void Engine::pointer(PointerPhase phase, const PointerSample* samples, int32_t c
 
 void Engine::childClaimed(bool) {}
 
-void Engine::openFrom(const TriggerRect&, double) {}
+void Engine::openFrom(const TriggerRect& trigger, double time) { state_->openFrom(trigger, time); }
 
-void Engine::openWithoutTrigger(double) {}
+void Engine::openWithoutTrigger(double time) { state_->openPlain(time); }
 
-void Engine::setCloseTarget(const TriggerRect*) {}
+void Engine::setCloseTarget(const TriggerRect* target) {
+  state_->hasCloseTarget = target != nullptr;
+  if (target != nullptr) state_->closeTarget = *target;
+}
 
 void Engine::command(Command, int32_t, double) {}
 
-void Engine::back(BackPhase, float, double) {}
+void Engine::back(BackPhase phase, float progress, double time) { state_->onBack(phase, progress, time); }
 
 void Engine::wheel(float, float, float, float, bool, double) {}
 
@@ -268,6 +448,8 @@ bool Engine::frame(double time) {
   s.stepPager(s.lastTime);
   s.stepZoom(s.lastTime);
   s.stepDismiss(s.lastTime);
+  s.stepBack(s.lastTime);
+  s.stepTransition(s.lastTime);
   s.updateOutput();
   return s.needsFrame();
 }

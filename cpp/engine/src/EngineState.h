@@ -5,6 +5,7 @@
 #include "Dismiss.h"
 #include "Pager.h"
 #include "Pointers.h"
+#include "Transition.h"
 #include "Zoom.h"
 #include "imagepreview/Engine.h"
 
@@ -64,6 +65,14 @@ struct EngineState {
   Pager pager;
   Zoom zoom;
   Dismiss dismiss;
+  Transition transition;
+  bool hasCloseTarget = false;
+  TriggerRect closeTarget{};
+  bool backActive = false;
+  float backProgress = 0;
+  bool backSpringing = false;
+  float backFrom = 0;
+  double backT0 = 0;
   int32_t driverId = -1;
   Vec2 anchor{0, 0};
   float panExcess = 0;
@@ -81,7 +90,19 @@ struct EngineState {
   int32_t itemCount() const;
   int32_t currentIndex() const;
   FitInfo fitFor(int32_t i) const;
+  PageTransform gestureTransform(int32_t i) const;
   PageTransform restingTransform(int32_t i) const;
+  Pose fitPose() const;
+  Pose gesturePose() const;
+  Pose currentPose() const;
+  Pose triggerPose(const TriggerRect& trigger) const;
+  bool inputLocked() const;
+  void resetForOpen();
+  void openFrom(const TriggerRect& trigger, double time);
+  void openPlain(double time);
+  void onBack(BackPhase phase, float progress, double time);
+  void stepBack(double time);
+  void stepTransition(double time);
   Rect contentRect(int32_t i) const;
   void emit(EventType type, int32_t index, CloseReason reason, float value, float x, float y);
   bool needsFrame() const;

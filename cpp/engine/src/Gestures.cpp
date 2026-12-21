@@ -38,7 +38,7 @@ void EngineState::onPointer(PointerPhase phase, const PointerSample* samples, in
 }
 
 void EngineState::onDown(const PointerSample& s) {
-  if (closing) return;
+  if (inputLocked()) return;
   const bool first = pointers.count() == 0;
   if (!pointers.down(s)) {
     if (pointers.tracked(s.id)) onMove(&s, 1);
