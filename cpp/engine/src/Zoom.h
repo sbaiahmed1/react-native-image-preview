@@ -20,9 +20,12 @@ class Zoom {
   // Scale change per second over the last moments of the pinch.
   double rawScaleVelocity(double time) const;
 
-  void beginPan(Vec2 finger);
-  // Follows the finger by delta points from where the pan began.
-  void panBy(Vec2 delta);
+  // Starts a pan from the shown state, with an excess the pager already holds carried past the edge.
+  void beginPan(float carriedExcess);
+  // Follows the finger by delta points from where the pan began. Past a horizontal edge on a side that allows it, the content stays at the edge and the excess is returned for the pager.
+  float panBy(Vec2 delta, bool handOffPositive, bool handOffNegative);
+  // Ends a pan: glides with velocity and bounces at the edges, or springs back into bounds. The x axis stays put when the pager took the excess.
+  void endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time);
 
   // Springs scale and translation into bounds around focus, carrying the scale velocity.
   void settle(Vec2 focus, double scaleVelocity, double time);
@@ -45,12 +48,17 @@ class Zoom {
   float closeProgress() const;
 
  private:
-  struct Spring {
-    bool active = false;
+  // A spring toward target, or a decay that turns into a spring at the first bound it reaches.
+  struct Motion {
+    enum class Mode { Idle, Spring, Decay };
+    Mode mode = Mode::Idle;
     double from = 0;
     double target = 0;
     double v0 = 0;
     double t0 = 0;
+    double lo = 0;
+    double hi = 0;
+    bool active() const { return mode != Mode::Idle; }
   };
 
   double shownScale(double raw) const;
@@ -60,13 +68,15 @@ class Zoom {
   double rawAxis(double shown, double lo, double hi, double dimension) const;
   void startSprings(double scale, double tx, double ty, double scaleVelocity, double txVelocity, double tyVelocity,
                     double time);
-  bool stepSpring(Spring& spring, double& value, double time, double threshold) const;
+  bool stepMotion(Motion& motion, double& value, double time, double threshold) const;
+  void startAxis(Motion& motion, double value, double velocity, double lo, double hi, double time) const;
 
   double response_ = 0.3;
   double rubberConstant_ = 0.55;
   double rubberLimit_ = 0.5;
   double closeScale_ = 0.75;
   double velocityWindow_ = 0.08;
+  double decelerationRate_ = 0.998;
 
   int32_t page_ = -1;
   FitInfo info_{Rect{0, 0, 0, 0}, 1, 1, 1};
@@ -91,9 +101,9 @@ class Zoom {
   double panRawX_ = 0;
   double panRawY_ = 0;
 
-  Spring scaleSpring_;
-  Spring xSpring_;
-  Spring ySpring_;
+  Motion scaleSpring_;
+  Motion xSpring_;
+  Motion ySpring_;
   double settleProgress0_ = 0;
   double settleScale0_ = 1;
 };

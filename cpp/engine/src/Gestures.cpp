@@ -79,11 +79,9 @@ void EngineState::onMove(const PointerSample* samples, int32_t count) {
     case Gesture::Pinching:
       movePinch(lastTime);
       break;
-    case Gesture::Panning: {
-      const Vec2 p = pointers.position(driverId);
-      zoom.panBy(Vec2{p.x - anchor.x, p.y - anchor.y});
+    case Gesture::Panning:
+      movePan();
       break;
-    }
     default:
       break;
   }
@@ -158,8 +156,33 @@ void EngineState::startPan(int32_t id, bool fromDown) {
   gesture = Gesture::Panning;
   driverId = id;
   anchor = fromDown ? pointers.downPosition(id) : pointers.position(id);
-  zoom.beginPan(anchor);
-  zoom.panBy(fromDown ? Vec2{pointers.position(id).x - anchor.x, pointers.position(id).y - anchor.y} : Vec2{0, 0});
+  panExcess = 0;
+  zoom.beginPan(0);
+  movePan();
+}
+
+void EngineState::movePan() {
+  const Vec2 p = pointers.position(driverId);
+  const int32_t i = currentIndex();
+  const bool hasPrevious = i - 1 >= 0;
+  const bool hasNext = i + 1 < itemCount();
+  const bool positive = rtl ? hasNext : hasPrevious;
+  const bool negative = rtl ? hasPrevious : hasNext;
+  panExcess = zoom.panBy(Vec2{p.x - anchor.x, p.y - anchor.y}, positive, negative);
+  if (panExcess != 0 && !pager.dragging()) pager.beginDrag();
+  if (pager.dragging()) pager.dragBy(panExcess);
+}
+
+void EngineState::endPan(Vec2 velocity, Vec2 focus, double time) {
+  const bool handedOff = pager.dragging() && panExcess != 0;
+  if (handedOff) {
+    pager.release(velocity.x, time);
+  } else if (pager.dragging()) {
+    pager.cancelDrag(time);
+  }
+  zoom.endPan(velocity, handedOff, focus, time);
+  panExcess = 0;
+  if (!zoom.animating()) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
 }
 
 void EngineState::endPinch(double time) {
@@ -199,7 +222,7 @@ void EngineState::onUp(const PointerSample& s) {
       if (gesture == Gesture::Paging) {
         pager.rebase();
       } else {
-        zoom.beginPan(anchor);
+        zoom.beginPan(panExcess);
       }
     }
     return;
@@ -210,6 +233,8 @@ void EngineState::onUp(const PointerSample& s) {
       pager.release(releaseVelocity.x, s.time);
       break;
     case Gesture::Panning:
+      endPan(releaseVelocity, Vec2{s.x, s.y}, s.time);
+      break;
     case Gesture::Pinching:
       zoom.settle(Vec2{s.x, s.y}, 0, s.time);
       break;
@@ -238,6 +263,7 @@ void EngineState::onCancel() {
       break;
     case Gesture::Panning:
     case Gesture::Pinching:
+      if (pager.dragging()) pager.cancelDrag(lastTime);
       zoom.settle(Vec2{viewport.width / 2, viewport.height / 2}, 0, lastTime);
       break;
     default:

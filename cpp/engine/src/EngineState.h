@@ -62,6 +62,7 @@ struct EngineState {
   Zoom zoom;
   int32_t driverId = -1;
   Vec2 anchor{0, 0};
+  float panExcess = 0;
   bool closing = false;
 
   explicit EngineState(Platform p);
@@ -95,6 +96,8 @@ struct EngineState {
   void movePinch(double time);
   void endPinch(double time);
   void startPan(int32_t id, bool fromDown);
+  void movePan();
+  void endPan(Vec2 velocity, Vec2 focus, double time);
   void requestClose(CloseReason reason, double time);
   void emitSingleTap();
 };

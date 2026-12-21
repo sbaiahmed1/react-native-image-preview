@@ -28,6 +28,7 @@ void Zoom::configure(const Config& c) {
   rubberLimit_ = c.zoomRubberLimit;
   closeScale_ = c.pinchCloseScale;
   velocityWindow_ = c.velocityWindow;
+  decelerationRate_ = c.decelerationRate;
 }
 
 void Zoom::setPage(int32_t page, const FitInfo& info, Size viewport) {
@@ -155,22 +156,56 @@ double Zoom::rawScaleVelocity(double time) const {
   return stt < 1e-12 ? 0 : str / stt;
 }
 
-void Zoom::beginPan(Vec2) {
+void Zoom::beginPan(float carriedExcess) {
   stop();
   pinching_ = false;
   panning_ = true;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  panRawX_ = rawAxis(tx_, loX, hiX, viewport_.width);
+  panRawX_ = rawAxis(tx_, loX, hiX, viewport_.width) + carriedExcess;
   panRawY_ = rawAxis(ty_, loY, hiY, viewport_.height);
 }
 
-void Zoom::panBy(Vec2 delta) {
-  if (!panning_) return;
+float Zoom::panBy(Vec2 delta, bool handOffPositive, bool handOffNegative) {
+  if (!panning_) return 0;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  tx_ = shownAxis(panRawX_ + delta.x, loX, hiX, viewport_.width);
+  const double rawX = panRawX_ + delta.x;
+  float excess = 0;
+  if (rawX > hiX && handOffPositive) {
+    tx_ = hiX;
+    excess = static_cast<float>(rawX - hiX);
+  } else if (rawX < loX && handOffNegative) {
+    tx_ = loX;
+    excess = static_cast<float>(rawX - loX);
+  } else {
+    tx_ = shownAxis(rawX, loX, hiX, viewport_.width);
+  }
   ty_ = shownAxis(panRawY_ + delta.y, loY, hiY, viewport_.height);
+  return excess;
+}
+
+void Zoom::endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time) {
+  panning_ = false;
+  const double hi = std::max(1.0, static_cast<double>(info_.maxScale));
+  if (scale_ < 1 || scale_ > hi) {
+    settle(focus, 0, time);
+    return;
+  }
+  stop();
+  double loX, hiX, loY, hiY;
+  bounds(scale_, loX, hiX, loY, hiY);
+  if (!handedOff) startAxis(xSpring_, tx_, velocity.x, loX, hiX, time);
+  startAxis(ySpring_, ty_, velocity.y, loY, hiY, time);
+}
+
+void Zoom::startAxis(Motion& m, double value, double velocity, double lo, double hi, double time) const {
+  m = Motion{};
+  if (value > hi || value < lo) {
+    m = Motion{Motion::Mode::Spring, value, std::clamp(value, lo, hi), velocity, time, lo, hi};
+  } else if (hi > lo && velocity != 0) {
+    m = Motion{Motion::Mode::Decay, value, value, velocity, time, lo, hi};
+  }
 }
 
 void Zoom::settle(Vec2 focus, double scaleVelocity, double time) {
@@ -203,42 +238,60 @@ void Zoom::animateTo(float scale, Vec2 focus, double time) {
 
 void Zoom::startSprings(double scale, double tx, double ty, double scaleVelocity, double txVelocity,
                         double tyVelocity, double time) {
-  scaleSpring_ = Spring{true, scale_, scale, scaleVelocity, time};
-  xSpring_ = Spring{true, tx_, tx, txVelocity, time};
-  ySpring_ = Spring{true, ty_, ty, tyVelocity, time};
+  using Mode = Motion::Mode;
+  scaleSpring_ = Motion{Mode::Spring, scale_, scale, scaleVelocity, time, 0, 0};
+  xSpring_ = Motion{Mode::Spring, tx_, tx, txVelocity, time, 0, 0};
+  ySpring_ = Motion{Mode::Spring, ty_, ty, tyVelocity, time, 0, 0};
 }
 
 void Zoom::stop() {
-  scaleSpring_.active = false;
-  xSpring_.active = false;
-  ySpring_.active = false;
+  scaleSpring_.mode = Motion::Mode::Idle;
+  xSpring_.mode = Motion::Mode::Idle;
+  ySpring_.mode = Motion::Mode::Idle;
 }
 
-bool Zoom::stepSpring(Spring& s, double& value, double time, double threshold) const {
-  if (!s.active) return true;
-  const double t = std::max(0.0, time - s.t0);
-  const double x0 = s.from - s.target;
-  if (springAmplitude(x0, s.v0, t, response_, 1) < threshold) {
-    value = s.target;
-    s.active = false;
+bool Zoom::stepMotion(Motion& m, double& value, double time, double threshold) const {
+  const double t = std::max(0.0, time - m.t0);
+  if (m.mode == Motion::Mode::Decay) {
+    const double k = 1000 * std::log(std::clamp(decelerationRate_, 1e-6, 0.999999));
+    const double position = m.from + decayOffset(m.v0, decelerationRate_, t);
+    if (position > m.hi || position < m.lo) {
+      const double bound = position > m.hi ? m.hi : m.lo;
+      const double hit = std::log(std::max(1e-9, 1 + (bound - m.from) * k / m.v0)) / k;
+      m = Motion{Motion::Mode::Spring, bound, bound, decayVelocity(m.v0, decelerationRate_, hit), m.t0 + hit, m.lo, m.hi};
+      return stepMotion(m, value, time, threshold);
+    }
+    if (std::abs(decayVelocity(m.v0, decelerationRate_, t) / k) < threshold) {
+      value = std::clamp(m.from - m.v0 / k, m.lo, m.hi);
+      m.mode = Motion::Mode::Idle;
+      return true;
+    }
+    value = position;
+    return false;
+  }
+  if (m.mode != Motion::Mode::Spring) return true;
+  const double x0 = m.from - m.target;
+  if (springAmplitude(x0, m.v0, t, response_, 1) < threshold) {
+    value = m.target;
+    m.mode = Motion::Mode::Idle;
     return true;
   }
-  value = s.target + springValue(x0, s.v0, t, response_, 1);
+  value = m.target + springValue(x0, m.v0, t, response_, 1);
   return false;
 }
 
 bool Zoom::step(double time) {
   if (!animating()) return false;
-  const bool s = stepSpring(scaleSpring_, scale_, time, kSettleUnit);
-  const bool x = stepSpring(xSpring_, tx_, time, kSettlePosition);
-  const bool y = stepSpring(ySpring_, ty_, time, kSettlePosition);
+  const bool s = !scaleSpring_.active() || stepMotion(scaleSpring_, scale_, time, kSettleUnit);
+  const bool x = !xSpring_.active() || stepMotion(xSpring_, tx_, time, kSettlePosition);
+  const bool y = !ySpring_.active() || stepMotion(ySpring_, ty_, time, kSettlePosition);
   raw_ = scale_;
   return s && x && y;
 }
 
 bool Zoom::atFit() const { return std::abs(scale_ - 1) < 0.01; }
 
-bool Zoom::animating() const { return scaleSpring_.active || xSpring_.active || ySpring_.active; }
+bool Zoom::animating() const { return scaleSpring_.active() || xSpring_.active() || ySpring_.active(); }
 
 float Zoom::closeProgress() const {
   const double span = 1 - closeScale_;
