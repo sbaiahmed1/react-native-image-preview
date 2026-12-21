@@ -18,6 +18,8 @@ constexpr double kFadeCloseDuration = 0.2;
 constexpr float kPlainOpenScale = 0.95f;
 // Predictive back fades the backdrop by this much at full progress.
 constexpr float kBackBackdropFade = 0.5f;
+// Above this scale the page counts as zoomed and the chrome hides.
+constexpr float kZoomedScale = 1.01f;
 // Zoom in and zoom out commands multiply or divide the scale by this step.
 constexpr float kZoomStep = 1.5f;
 // GoTo commands carry this flag in their argument to jump without animation.
@@ -36,6 +38,7 @@ void EngineState::applyConfig() {
   zoom.configure(config);
   dismiss.configure(config);
   transition.configure(config);
+  chrome.configure(config);
   updateLayout();
 }
 
@@ -254,6 +257,7 @@ void EngineState::resetForOpen() {
   backActive = false;
   backSpringing = false;
   backProgress = 0;
+  chrome.reset();
 }
 
 void EngineState::openFrom(const TriggerRect& trigger, double time) {
@@ -294,6 +298,10 @@ void EngineState::stepDismiss(double time) {
   } else if (dismiss.flying()) {
     transitionProgress = dismiss.flyProgress(time);
   }
+}
+
+void EngineState::syncChrome(double time) {
+  chrome.setZoomed(zoom.page() == currentIndex() && zoom.scale() > kZoomedScale, time);
 }
 
 void EngineState::stepZoom(double time) {
@@ -378,7 +386,7 @@ void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, f
 bool EngineState::needsFrame() const {
   const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
   return taps.pending || waitingForLongPress || pager.animating() || zoom.animating() || dismiss.animating() ||
-         closePending || transition.animating() || backSpringing;
+         closePending || transition.animating() || backSpringing || chrome.animating();
 }
 
 void EngineState::updateOutput() {
@@ -395,7 +403,7 @@ void EngineState::updateOutput() {
   const Pose pose = currentPose();
   o.dismissProgress = std::max(zoom.closeProgress(), dismiss.progress());
   o.backdropOpacity = pose.backdrop;
-  o.chromeVisibility = pose.chrome;
+  o.chromeVisibility = chrome.visibility() * pose.chrome;
   o.contentOpacity = pose.opacity;
   o.transitionPhase = transition.owns() ? transition.phase() : phase;
   o.transitionProgress = transition.owns() ? transition.progress() : transitionProgress;
@@ -542,6 +550,8 @@ bool Engine::frame(double time) {
   s.stepDismiss(s.lastTime);
   s.stepBack(s.lastTime);
   s.stepTransition(s.lastTime);
+  s.syncChrome(s.lastTime);
+  s.chrome.step(s.lastTime);
   s.updateOutput();
   return s.needsFrame();
 }

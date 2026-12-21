@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "Chrome.h"
 #include "Dismiss.h"
 #include "Pager.h"
 #include "Pointers.h"
@@ -66,6 +67,7 @@ struct EngineState {
   Zoom zoom;
   Dismiss dismiss;
   Transition transition;
+  Chrome chrome;
   bool hasCloseTarget = false;
   TriggerRect closeTarget{};
   bool backActive = false;
@@ -142,7 +144,8 @@ struct EngineState {
   void moveDismiss();
   void startClose(double time);
   void stepDismiss(double time);
-  void emitSingleTap();
+  void emitSingleTap(double time);
+  void syncChrome(double time);
 };
 
 }  // namespace imagepreview

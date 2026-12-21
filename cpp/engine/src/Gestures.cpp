@@ -34,6 +34,7 @@ void EngineState::onPointer(PointerPhase phase, const PointerSample* samples, in
       onCancel();
       break;
   }
+  syncChrome(lastTime);
   updateOutput();
 }
 
@@ -59,7 +60,7 @@ void EngineState::onDown(const PointerSample& s) {
     if (inTime && distance(point, taps.point) <= config.tapSlop && canZoom()) {
       taps.secondTap = true;
     } else {
-      emitSingleTap();
+      emitSingleTap(s.time);
     }
   }
   gesture = Gesture::Pending;
@@ -358,7 +359,7 @@ void EngineState::onCancel() {
 void EngineState::processTimers(double time) {
   if (taps.pending && time >= taps.upTime + config.doubleTapTimeout) {
     taps.pending = false;
-    emitSingleTap();
+    emitSingleTap(time);
   }
   if (gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1 && time >= taps.longPressAt) {
     taps.longPressArmed = false;
@@ -368,11 +369,14 @@ void EngineState::processTimers(double time) {
   }
 }
 
-void EngineState::emitSingleTap() {
-  const Rect r = contentRect(currentIndex());
+void EngineState::emitSingleTap(double time) {
+  const int32_t i = currentIndex();
+  const Rect r = contentRect(i);
   const Vec2 p = taps.point;
   const bool inside = p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
-  emit(EventType::SingleTap, currentIndex(), CloseReason::None, inside ? 1 : 0, p.x, p.y);
+  emit(EventType::SingleTap, i, CloseReason::None, inside ? 1 : 0, p.x, p.y);
+  const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
+  if (zoomable) chrome.toggle(time);
 }
 
 }  // namespace imagepreview
