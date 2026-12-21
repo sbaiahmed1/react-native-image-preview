@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "Dismiss.h"
 #include "Pager.h"
 #include "Pointers.h"
 #include "Zoom.h"
@@ -25,6 +26,7 @@ enum class Gesture {
   Pinching,
   Panning,
   OneFingerZoom,
+  Dismissing,
   Locked,
   LongPressed,
 };
@@ -61,10 +63,16 @@ struct EngineState {
   TapState taps;
   Pager pager;
   Zoom zoom;
+  Dismiss dismiss;
   int32_t driverId = -1;
   Vec2 anchor{0, 0};
   float panExcess = 0;
   bool closing = false;
+  bool closePending = false;
+  CloseReason closeReason = CloseReason::None;
+  Vec2 closeVelocity{0, 0};
+  TransitionPhase phase = TransitionPhase::None;
+  float transitionProgress = 0;
 
   explicit EngineState(Platform p);
 
@@ -101,7 +109,11 @@ struct EngineState {
   void endPan(Vec2 velocity, Vec2 focus, double time);
   void doubleTap(double time);
   void moveOneFingerZoom(double time);
-  void requestClose(CloseReason reason, double time);
+  void requestClose(CloseReason reason, Vec2 velocity);
+  void startDismiss(int32_t id);
+  void moveDismiss();
+  void startClose(double time);
+  void stepDismiss(double time);
   void emitSingleTap();
 };
 

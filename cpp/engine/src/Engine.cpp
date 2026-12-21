@@ -17,11 +17,13 @@ void EngineState::applyConfig() {
   pointers.configure(config.velocityWindow, config.velocityStaleTime);
   pager.configure(config);
   zoom.configure(config);
+  dismiss.configure(config);
   updateLayout();
 }
 
 void EngineState::updateLayout() {
   pager.setLayout(viewport.width + static_cast<float>(config.pageGap), itemCount(), rtl);
+  dismiss.setViewport(viewport);
   if (zoom.page() != settledIndex) {
     zoom.setPage(settledIndex, fitFor(settledIndex), viewport);
   } else {
@@ -41,6 +43,23 @@ void EngineState::stepPager(double time) {
   }
 }
 
+void EngineState::startClose(double time) {
+  closePending = false;
+  phase = TransitionPhase::Closing;
+  transitionProgress = 0;
+  if (closeReason == CloseReason::Swipe) dismiss.flyOut(closeVelocity, time);
+}
+
+void EngineState::stepDismiss(double time) {
+  const bool wasFlying = dismiss.flying();
+  if (dismiss.step(time, contentRect(currentIndex())) && wasFlying) {
+    transitionProgress = 1;
+    emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
+  } else if (dismiss.flying()) {
+    transitionProgress = dismiss.flyProgress(time);
+  }
+}
+
 void EngineState::stepZoom(double time) {
   if (zoom.step(time)) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
 }
@@ -51,12 +70,23 @@ FitInfo EngineState::fitFor(int32_t i) const {
 }
 
 PageTransform EngineState::restingTransform(int32_t i) const {
+  PageTransform t{i, 1, 0, 0};
   if (i == zoom.page()) {
-    const Vec2 t = zoom.translate();
-    return PageTransform{i, zoom.scale(), t.x, t.y};
+    const Vec2 z = zoom.translate();
+    t = PageTransform{i, zoom.scale(), z.x, z.y};
+  } else {
+    const Rect fit = fitFor(i).fit;
+    t = PageTransform{i, 1, fit.x, fit.y};
   }
-  const Rect fit = fitFor(i).fit;
-  return PageTransform{i, 1, fit.x, fit.y};
+  if (i == currentIndex() && dismiss.active()) {
+    const float s = dismiss.shrink();
+    const Vec2 c = dismiss.center();
+    const Vec2 o = dismiss.offset();
+    t.translateX = c.x * (1 - s) + o.x + t.translateX * s;
+    t.translateY = c.y * (1 - s) + o.y + t.translateY * s;
+    t.scale *= s;
+  }
+  return t;
 }
 
 Rect EngineState::contentRect(int32_t i) const {
@@ -72,7 +102,8 @@ void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, f
 
 bool EngineState::needsFrame() const {
   const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
-  return taps.pending || waitingForLongPress || pager.animating() || zoom.animating();
+  return taps.pending || waitingForLongPress || pager.animating() || zoom.animating() || dismiss.animating() ||
+         closePending;
 }
 
 void EngineState::updateOutput() {
@@ -86,16 +117,16 @@ void EngineState::updateOutput() {
     const int32_t last = std::min(itemCount() - 1, center + 1);
     for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
   }
-  o.dismissProgress = zoom.closeProgress();
-  o.backdropOpacity = 1;
-  o.chromeVisibility = 1;
+  o.dismissProgress = std::max(zoom.closeProgress(), dismiss.progress());
+  o.backdropOpacity = dismiss.backdrop();
+  o.chromeVisibility = dismiss.chrome();
   o.contentOpacity = 1;
-  o.transitionPhase = TransitionPhase::None;
-  o.transitionProgress = 0;
+  o.transitionPhase = phase;
+  o.transitionProgress = transitionProgress;
   o.clipRect = Rect{0, 0, 0, 0};
   o.cornerRadius = 0;
   const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning ||
-                       gesture == Gesture::OneFingerZoom;
+                       gesture == Gesture::OneFingerZoom || gesture == Gesture::Dismissing;
   o.claim = claimed ? Claim::Claimed : Claim::Undecided;
   o.needsFrame = needsFrame() ? 1 : 0;
 }
@@ -233,8 +264,10 @@ bool Engine::frame(double time) {
   EngineState& s = *state_;
   if (std::isfinite(time)) s.lastTime = time;
   s.processTimers(s.lastTime);
+  if (s.closePending) s.startClose(s.lastTime);
   s.stepPager(s.lastTime);
   s.stepZoom(s.lastTime);
+  s.stepDismiss(s.lastTime);
   s.updateOutput();
   return s.needsFrame();
 }

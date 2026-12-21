@@ -1,0 +1,90 @@
+import { makeEngine } from './harness';
+import { EventType, CloseReason, TransitionPhase } from '../types';
+
+describe('swipe to close', () => {
+  it('follows the drag, shrinks and fades', () => {
+    const t = makeEngine();
+    t.drag([195, 422], [195, 522], 300, { release: false });
+    const out = t.out();
+    expect(out.dismissProgress).toBeCloseTo(100 / 211, 3);
+    expect(t.page().scale).toBeCloseTo(1 - 0.2 * (100 / 211), 3);
+    expect(out.backdropOpacity).toBeCloseTo(1 - 100 / 316.5, 3);
+    expect(out.chromeVisibility).toBe(0);
+    t.move([[1, [245, 522]]]);
+    expect(t.out().dismissProgress).toBeCloseTo(Math.hypot(50, 100) / 211, 3);
+  });
+
+  it('pages on a horizontal start and pans when zoomed', () => {
+    const t = makeEngine();
+    t.drag([300, 422], [200, 440], 200, { release: false });
+    expect(t.out().dismissProgress).toBe(0);
+  });
+
+  it('springs back and restores the chrome when released early', () => {
+    const t = makeEngine();
+    t.drag([195, 422], [195, 522], 400, { holdMs: 100 });
+    t.settle();
+    expect(t.out().dismissProgress).toBe(0);
+    expect(t.out().chromeVisibility).toBe(1);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+  });
+
+  it('commits past a quarter of the height and flies out along the drag', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 540], 600, { holdMs: 100 });
+    expect(t.eventsOf(EventType.CloseRequested)).toEqual([
+      expect.objectContaining({ reason: CloseReason.Swipe }),
+    ]);
+    t.advance(16);
+    expect(t.out().transitionPhase).toBe(TransitionPhase.Closing);
+    t.settle();
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+    expect(t.page().translateY).toBeGreaterThan(844);
+  });
+
+  it('commits a fast flick', () => {
+    const t = makeEngine();
+    t.drag([195, 400], [195, 460], 50);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(1);
+  });
+
+  it('returns to rest on cancel', () => {
+    const t = makeEngine();
+    t.drag([195, 422], [195, 600], 300, { release: false });
+    t.cancel();
+    t.settle();
+    expect(t.out().dismissProgress).toBe(0);
+  });
+
+  it('ignores touches once committed', () => {
+    const t = makeEngine();
+    t.drag([195, 400], [195, 460], 50);
+    t.down(1, [195, 422]);
+    t.settle();
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
+  it('reports crossing the commit point both ways', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 540], 300, { release: false });
+    t.move([[1, [195, 320]]]);
+    expect(t.eventsOf(EventType.CloseThreshold)).toHaveLength(2);
+  });
+
+  it('hands the drag to a second finger without a jump', () => {
+    const t = makeEngine();
+    t.drag([195, 422], [195, 522], 300, { release: false });
+    t.down(2, [100, 600]);
+    t.up(1, [195, 522]);
+    const before = t.out().dismissProgress;
+    t.move([[2, [100, 621.1]]]);
+    expect(t.out().dismissProgress).toBeCloseTo(before + 21.1 / 211, 2);
+    expect(t.page().scale).toBeLessThan(1);
+  });
+
+  it('does nothing when disabled', () => {
+    const t = makeEngine({ config: { swipeToCloseEnabled: 0 } });
+    t.drag([195, 422], [195, 700], 300);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+  });
+});

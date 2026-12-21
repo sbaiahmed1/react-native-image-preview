@@ -89,6 +89,9 @@ void EngineState::onMove(const PointerSample* samples, int32_t count) {
     case Gesture::OneFingerZoom:
       moveOneFingerZoom(lastTime);
       break;
+    case Gesture::Dismissing:
+      moveDismiss();
+      break;
     default:
       break;
   }
@@ -114,6 +117,10 @@ void EngineState::decideClaim() {
     return;
   }
   const int32_t id = pointers.idAt(0);
+  if (dismiss.active()) {
+    startDismiss(id);
+    return;
+  }
   if (!pagerAtRest()) {
     startPaging(id);
     return;
@@ -135,8 +142,27 @@ void EngineState::decideClaim() {
   }
   if (horizontal) {
     startPaging(id);
+  } else if (config.swipeToCloseEnabled) {
+    startDismiss(id);
   } else {
     gesture = Gesture::Passive;
+  }
+}
+
+void EngineState::startDismiss(int32_t id) {
+  gesture = Gesture::Dismissing;
+  driverId = id;
+  anchor = pointers.downPosition(id);
+  dismiss.begin();
+  moveDismiss();
+}
+
+void EngineState::moveDismiss() {
+  const Vec2 p = pointers.position(driverId);
+  const float before = dismiss.distance();
+  dismiss.dragBy(Vec2{p.x - anchor.x, p.y - anchor.y});
+  if (crossed(before, dismiss.distance(), dismiss.commitDistance())) {
+    emit(EventType::CloseThreshold, currentIndex(), CloseReason::Swipe, dismiss.progress(), 0, 0);
   }
 }
 
@@ -222,16 +248,19 @@ void EngineState::endPinch(double time) {
   const double velocity = zoom.rawScaleVelocity(time);
   const bool shrinkingFast = raw < 1 && velocity < -config.pinchCloseVelocity;
   if (config.pinchToCloseEnabled && (raw < config.pinchCloseScale || shrinkingFast)) {
-    requestClose(CloseReason::Pinch, time);
+    requestClose(CloseReason::Pinch, Vec2{0, 0});
     return;
   }
   gestureSince = time;
   startPan(pointers.idAt(0), false);
 }
 
-void EngineState::requestClose(CloseReason reason, double) {
+void EngineState::requestClose(CloseReason reason, Vec2 velocity) {
   if (closing) return;
   closing = true;
+  closePending = true;
+  closeReason = reason;
+  closeVelocity = velocity;
   gesture = Gesture::Locked;
   emit(EventType::CloseRequested, currentIndex(), reason, 0, 0, 0);
 }
@@ -241,6 +270,8 @@ void EngineState::interrupt(double time) {
   pager.stop();
   stepZoom(time);
   zoom.stop();
+  stepDismiss(time);
+  dismiss.stop();
 }
 
 void EngineState::onUp(const PointerSample& s) {
@@ -250,11 +281,14 @@ void EngineState::onUp(const PointerSample& s) {
   if (pointers.count() > 0) {
     if (gesture == Gesture::Pinching) {
       endPinch(s.time);
-    } else if ((gesture == Gesture::Paging || gesture == Gesture::Panning) && s.id == driverId) {
+    } else if ((gesture == Gesture::Paging || gesture == Gesture::Panning || gesture == Gesture::Dismissing) &&
+               s.id == driverId) {
       driverId = pointers.idAt(0);
       anchor = pointers.position(driverId);
       if (gesture == Gesture::Paging) {
         pager.rebase();
+      } else if (gesture == Gesture::Dismissing) {
+        dismiss.rebase();
       } else {
         zoom.beginPan(panExcess);
       }
@@ -269,16 +303,20 @@ void EngineState::onUp(const PointerSample& s) {
     case Gesture::Panning:
       endPan(releaseVelocity, Vec2{s.x, s.y}, s.time);
       break;
+    case Gesture::Dismissing:
+      if (dismiss.release(releaseVelocity, s.time)) requestClose(CloseReason::Swipe, releaseVelocity);
+      break;
     case Gesture::Pinching:
     case Gesture::OneFingerZoom:
       zoom.settle(gesture == Gesture::OneFingerZoom ? anchor : Vec2{s.x, s.y}, 0, s.time);
       break;
     default:
       pager.resume(s.time);
+      dismiss.resume(s.time);
       zoom.settleIfNeeded(Vec2{s.x, s.y}, s.time);
       break;
   }
-  gesture = Gesture::None;
+  if (gesture != Gesture::Locked) gesture = Gesture::None;
   taps.longPressArmed = false;
 }
 
@@ -304,12 +342,16 @@ void EngineState::onCancel() {
       if (pager.dragging()) pager.cancelDrag(lastTime);
       zoom.settle(Vec2{viewport.width / 2, viewport.height / 2}, 0, lastTime);
       break;
+    case Gesture::Dismissing:
+      dismiss.cancel(lastTime);
+      break;
     default:
       pager.resume(lastTime);
+      dismiss.resume(lastTime);
       break;
   }
   pointers.clear();
-  gesture = Gesture::None;
+  if (gesture != Gesture::Locked) gesture = Gesture::None;
   taps = TapState{};
 }
 
