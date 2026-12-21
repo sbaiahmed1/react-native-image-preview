@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 
 #include "../src/Physics.h"
 #include "imagepreview/Engine.h"
@@ -47,7 +48,9 @@ void ipv_set_rtl(Handle* h, int32_t rtl) { h->engine.setLayoutDirection(rtl != 0
 
 void ipv_set_reduce_motion(Handle* h, int32_t reduce) { h->engine.setReduceMotion(reduce != 0); }
 
-void ipv_set_items(Handle* h, int32_t count, int32_t index) { h->engine.setItems(count, index); }
+void ipv_set_items(Handle* h, int32_t count, int32_t index, int32_t replaced) {
+  h->engine.setItems(count, index, replaced != 0);
+}
 
 void ipv_set_item_size(Handle* h, int32_t index, float width, float height) {
   h->engine.setItemSize(index, Size{width, height});
@@ -61,10 +64,11 @@ double* ipv_scratch(Handle* h) { return h->scratch; }
 
 void ipv_pointer(Handle* h, int32_t phase, int32_t count) {
   PointerSample samples[kScratchSamples];
-  const int32_t n = std::clamp(count, 0, kScratchSamples);
-  for (int32_t i = 0; i < n; i++) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < std::clamp(count, 0, kScratchSamples); i++) {
     const double* s = h->scratch + i * 4;
-    samples[i] = PointerSample{static_cast<int32_t>(s[0]), static_cast<float>(s[1]), static_cast<float>(s[2]), s[3]};
+    if (!std::isfinite(s[0]) || std::abs(s[0]) > 2147483647.0) continue;
+    samples[n++] = PointerSample{static_cast<int32_t>(s[0]), static_cast<float>(s[1]), static_cast<float>(s[2]), s[3]};
   }
   h->engine.pointer(static_cast<PointerPhase>(std::clamp(phase, 0, 3)), samples, n);
 }
@@ -89,7 +93,7 @@ void ipv_set_close_target(Handle* h, int32_t has, float dx, float dy, float dw, 
 }
 
 void ipv_command(Handle* h, int32_t command, int32_t argument, double time) {
-  h->engine.command(static_cast<Command>(std::clamp(command, 0, 6)), argument, time);
+  h->engine.command(static_cast<Command>(std::clamp(command, 0, 7)), argument, time);
 }
 
 void ipv_back(Handle* h, int32_t phase, float progress, double time) {

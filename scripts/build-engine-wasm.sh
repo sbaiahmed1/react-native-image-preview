@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p cpp/engine/build/wasm
-em++ -std=c++20 -O3 -fno-exceptions -fno-rtti -Wall -Wextra -Werror \
+em++ -std=c++20 -O3 -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wextra -Werror \
   -Icpp/engine/include cpp/engine/src/*.cpp cpp/engine/wasm/Bindings.cpp \
   --no-entry -sSTANDALONE_WASM=1 -sFILESYSTEM=0 \
   -sINITIAL_MEMORY=4MB -sALLOW_MEMORY_GROWTH=0 \

@@ -49,6 +49,7 @@ enum class Command : int32_t {
   ZoomOut = 4,
   ResetZoom = 5,
   Close = 6,
+  JumpTo = 7,
 };
 
 enum class BackPhase : int32_t { Start = 0, Progress = 1, Cancel = 2, Commit = 3 };
@@ -183,24 +184,29 @@ class Engine {
   void setConfig(const Config& config);
   const Config& config() const;
 
+  // Insets are stored for the shells and not used by the engine yet.
   void setViewport(Size size, Insets insets);
   void setLayoutDirection(bool rtl);
   void setReduceMotion(bool reduceMotion);
-  void setItems(int32_t count, int32_t index);
+  // currentReplaced says the item at the current index is a different one, so its zoom resets and IndexChanged fires.
+  void setItems(int32_t count, int32_t index, bool currentReplaced = false);
   void setItemSize(int32_t index, Size size);
   void setItemZoomable(int32_t index, bool zoomable);
 
+  // Outputs change on every input, not only on frames, so shells apply them after each call.
   void pointer(PointerPhase phase, const PointerSample* samples, int32_t count);
   void childClaimed(bool claimed);
 
   void openFrom(const TriggerRect& trigger, double time);
   void openWithoutTrigger(double time);
+  // Takes effect only between CloseRequested and the next frame, which starts the close.
   void setCloseTarget(const TriggerRect* target);
+  // GoTo and JumpTo take the index as argument, the others ignore it. Close always closes.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);
   void wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
 
-  // Advances to the time the next frame shows. Returns whether more frames are needed.
+  // Advances to the time the next frame shows. Returns whether more frames are needed. Time never runs backward: an earlier time counts as the latest one seen.
   bool frame(double time);
 
   const Output& output() const;

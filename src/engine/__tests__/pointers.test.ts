@@ -1,5 +1,5 @@
 import { makeEngine } from './harness';
-import { Claim, EventType } from '../types';
+import { Claim, Command, EventType } from '../types';
 
 describe('pointers', () => {
   it('fires a single tap after the double tap timeout', () => {
@@ -68,5 +68,35 @@ describe('pointers', () => {
     t.down(3, [200, 600]);
     t.advance(16);
     expect(Number.isFinite(t.page().scale)).toBe(true);
+  });
+
+  it('drops release velocity after a 45 ms pause', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([300, 422], [200, 422], 50, { holdMs: 45 });
+    expect(t.engine.releaseVelocity().x).toBe(0);
+    t.settle();
+    expect(t.out().currentIndex).toBe(1);
+  });
+
+  it('pages after a held finger starts moving', () => {
+    const t = makeEngine({ index: 1 });
+    t.down(1, [300, 422]);
+    t.advance(600);
+    for (let i = 1; i <= 20; i++) {
+      t.now += 10;
+      t.move([[1, [300 - i * 10, 422]]]);
+    }
+    expect(t.out().pagerPosition).toBeGreaterThan(1.3);
+  });
+
+  it('sends no SingleTap after Closed', () => {
+    const t = makeEngine();
+    t.tap([195, 422]);
+    t.engine.command(Command.Close, 0, t.now / 1000);
+    t.settle();
+    const order = t.events.map((e) => e.type);
+    expect(order.slice(order.indexOf(EventType.Closed))).toEqual([
+      EventType.Closed,
+    ]);
   });
 });

@@ -81,4 +81,40 @@ describe('transitions', () => {
       CloseReason.Back
     );
   });
+
+  it('takes a touch that lands late in the open flight', () => {
+    const t = makeEngine();
+    t.engine.openFrom(trigger, 0);
+    t.advance(150);
+    t.down(1, [300, 422]);
+    t.advance(450);
+    for (let i = 1; i <= 20; i++) {
+      t.now += 10;
+      t.move([[1, [300 - i * 10, 422]]]);
+    }
+    expect(t.out().pagerPosition).toBeGreaterThan(0.3);
+    expect(t.eventsOf(EventType.LongPress)).toHaveLength(0);
+  });
+
+  it('starts a back close during the open flight from the shown pose', () => {
+    const t = makeEngine();
+    t.engine.openFrom(trigger, 0);
+    t.advance(60);
+    const shown = t.page();
+    t.engine.back(BackPhase.Commit, 1, t.now / 1000);
+    t.engine.setCloseTarget(trigger);
+    t.frame();
+    expect(Math.abs(t.page().scale - shown.scale)).toBeLessThan(0.05);
+  });
+
+  it('opens without a flight from an empty trigger', () => {
+    const t = makeEngine();
+    t.engine.openFrom(
+      { ...trigger, drawn: { x: 0, y: 0, width: 0, height: 0 } },
+      t.now / 1000
+    );
+    t.frame();
+    expect(t.out().contentOpacity).toBeLessThan(0.2);
+    expect(t.page().scale).toBeCloseTo(0.95, 2);
+  });
 });

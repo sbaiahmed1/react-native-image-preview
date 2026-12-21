@@ -67,4 +67,24 @@ describe('pinch', () => {
     expect(Math.abs(after.translateX - before.translateX)).toBeLessThan(2);
     expect(after.scale).toBeCloseTo(before.scale, 3);
   });
+
+  it('reports a zoom limit once per dip below fit', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 150, 200, { release: false });
+    for (let i = 1; i <= 24; i++) {
+      t.now += 8;
+      const d = 150 + (50 * i) / 24;
+      t.move([
+        [1, [195 - d / 2, 422]],
+        [2, [195 + d / 2, 422]],
+      ]);
+    }
+    expect(t.eventsOf(EventType.ZoomLimit)).toHaveLength(1);
+  });
+
+  it('reports crossing the pinch close scale', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 140, 300, { release: false });
+    expect(t.eventsOf(EventType.CloseThreshold)).toHaveLength(1);
+  });
 });

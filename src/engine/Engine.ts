@@ -27,6 +27,7 @@ const NO_INSETS: Insets = { top: 0, left: 0, bottom: 0, right: 0 };
 export class Engine {
   private readonly x: EngineExports;
   private handle: number;
+  private destroyed = false;
   private readonly outF: Float32Array;
   private readonly outI: Int32Array;
 
@@ -42,14 +43,14 @@ export class Engine {
     for (const key of Object.keys(config) as Array<keyof EngineConfig>) {
       const value = config[key];
       if (value !== undefined) {
-        this.x.ipv_set_config(this.handle, CONFIG_KEYS[key], value);
+        this.x.ipv_set_config(this.h, CONFIG_KEYS[key], value);
       }
     }
   }
 
   setViewport(width: number, height: number, insets: Insets = NO_INSETS): void {
     this.x.ipv_set_viewport(
-      this.handle,
+      this.h,
       width,
       height,
       insets.top,
@@ -60,23 +61,24 @@ export class Engine {
   }
 
   setLayoutDirection(rtl: boolean): void {
-    this.x.ipv_set_rtl(this.handle, rtl ? 1 : 0);
+    this.x.ipv_set_rtl(this.h, rtl ? 1 : 0);
   }
 
   setReduceMotion(reduceMotion: boolean): void {
-    this.x.ipv_set_reduce_motion(this.handle, reduceMotion ? 1 : 0);
+    this.x.ipv_set_reduce_motion(this.h, reduceMotion ? 1 : 0);
   }
 
-  setItems(count: number, index: number): void {
-    this.x.ipv_set_items(this.handle, count, index);
+  /** currentReplaced says the item at the current index is a different one, so its zoom resets. */
+  setItems(count: number, index: number, currentReplaced = false): void {
+    this.x.ipv_set_items(this.h, count, index, currentReplaced ? 1 : 0);
   }
 
   setItemSize(index: number, width: number, height: number): void {
-    this.x.ipv_set_item_size(this.handle, index, width, height);
+    this.x.ipv_set_item_size(this.h, index, width, height);
   }
 
   setItemZoomable(index: number, zoomable: boolean): void {
-    this.x.ipv_set_item_zoomable(this.handle, index, zoomable ? 1 : 0);
+    this.x.ipv_set_item_zoomable(this.h, index, zoomable ? 1 : 0);
   }
 
   pointer(phase: PointerPhase, samples: PointerSample[]): void {
@@ -87,23 +89,23 @@ export class Engine {
     }
     const scratch = new Float64Array(
       this.x.memory.buffer,
-      this.x.ipv_scratch(this.handle),
+      this.x.ipv_scratch(this.h),
       MAX_SAMPLES * 4
     );
     samples.forEach((s, i) => {
       scratch.set([s.id, s.x, s.y, s.time], i * 4);
     });
-    this.x.ipv_pointer(this.handle, phase, samples.length);
+    this.x.ipv_pointer(this.h, phase, samples.length);
   }
 
   childClaimed(claimed: boolean): void {
-    this.x.ipv_child_claimed(this.handle, claimed ? 1 : 0);
+    this.x.ipv_child_claimed(this.h, claimed ? 1 : 0);
   }
 
   openFrom(trigger: TriggerRect, time: number): void {
     const { drawn: d, clip: c } = trigger;
     this.x.ipv_open_from(
-      this.handle,
+      this.h,
       d.x,
       d.y,
       d.width,
@@ -118,17 +120,17 @@ export class Engine {
   }
 
   openWithoutTrigger(time: number): void {
-    this.x.ipv_open_plain(this.handle, time);
+    this.x.ipv_open_plain(this.h, time);
   }
 
   setCloseTarget(target: TriggerRect | null): void {
     if (!target) {
-      this.x.ipv_set_close_target(this.handle, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+      this.x.ipv_set_close_target(this.h, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
       return;
     }
     const { drawn: d, clip: c } = target;
     this.x.ipv_set_close_target(
-      this.handle,
+      this.h,
       1,
       d.x,
       d.y,
@@ -143,11 +145,11 @@ export class Engine {
   }
 
   command(command: Command, argument: number, time: number): void {
-    this.x.ipv_command(this.handle, command, argument, time);
+    this.x.ipv_command(this.h, command, argument, time);
   }
 
   back(phase: BackPhase, progress: number, time: number): void {
-    this.x.ipv_back(this.handle, phase, progress, time);
+    this.x.ipv_back(this.h, phase, progress, time);
   }
 
   wheel(
@@ -158,15 +160,16 @@ export class Engine {
     pinch: boolean,
     time: number
   ): void {
-    this.x.ipv_wheel(this.handle, deltaX, deltaY, x, y, pinch ? 1 : 0, time);
+    this.x.ipv_wheel(this.h, deltaX, deltaY, x, y, pinch ? 1 : 0, time);
   }
 
   /** Advances to the time the next frame shows. Returns whether more frames are needed. */
   frame(time: number): boolean {
-    return this.x.ipv_frame(this.handle, time) !== 0;
+    return this.x.ipv_frame(this.h, time) !== 0;
   }
 
   output(): EngineOutput {
+    this.assertAlive();
     const f = this.outF;
     const n = this.outI;
     const pages: PageTransform[] = [0, 1, 2].map((k) => {
@@ -198,10 +201,10 @@ export class Engine {
 
   /** Returns the events queued since the last call and clears the queue. */
   drainEvents(): EngineEvent[] {
-    const count = this.x.ipv_event_count(this.handle);
+    const count = this.x.ipv_event_count(this.h);
     const events: EngineEvent[] = [];
     for (let i = 0; i < count; i++) {
-      const pointer = this.x.ipv_event_ptr(this.handle, i);
+      const pointer = this.x.ipv_event_ptr(this.h, i);
       const n = new Int32Array(this.x.memory.buffer, pointer, 6);
       const f = new Float32Array(this.x.memory.buffer, pointer, 6);
       events.push({
@@ -213,14 +216,14 @@ export class Engine {
         y: f[5]!,
       });
     }
-    this.x.ipv_clear_events(this.handle);
+    this.x.ipv_clear_events(this.h);
     return events;
   }
 
   fitInfo(index: number): FitInfo {
     const f = new Float32Array(
       this.x.memory.buffer,
-      this.x.ipv_fit_info(this.handle, index),
+      this.x.ipv_fit_info(this.h, index),
       7
     );
     return {
@@ -234,16 +237,24 @@ export class Engine {
   releaseVelocity(): { x: number; y: number } {
     const f = new Float32Array(
       this.x.memory.buffer,
-      this.x.ipv_release_velocity(this.handle),
+      this.x.ipv_release_velocity(this.h),
       2
     );
     return { x: f[0]!, y: f[1]! };
   }
 
   destroy(): void {
-    if (this.handle !== 0) {
-      this.x.ipv_destroy(this.handle);
-      this.handle = 0;
-    }
+    if (this.destroyed) return;
+    this.x.ipv_destroy(this.handle);
+    this.destroyed = true;
+  }
+
+  private get h(): number {
+    this.assertAlive();
+    return this.handle;
+  }
+
+  private assertAlive(): void {
+    if (this.destroyed) throw new Error('This engine was destroyed');
   }
 }

@@ -1,5 +1,7 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")/.."
-clang++ -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra -Wpedantic -Werror \
-  -Icpp/engine/include -fsyntax-only cpp/engine/src/*.cpp
+for file in cpp/engine/src/*.cpp cpp/engine/wasm/Bindings.cpp; do
+  clang++ -std=c++20 -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wextra -Wpedantic -Werror \
+    -Icpp/engine/include -c "$file" -o /dev/null
+done

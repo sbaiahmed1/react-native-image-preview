@@ -1,5 +1,5 @@
 import { makeEngine } from './harness';
-import { EventType } from '../types';
+import { EventType, PointerPhase } from '../types';
 
 const STRIDE = 410;
 
@@ -79,5 +79,68 @@ describe('pager', () => {
     t.now += 5000;
     expect(t.frame()).toBe(false);
     expect(t.out().pagerPosition).toBe(1);
+  });
+
+  it('catches a moving page where it was shown when the touch is stamped before the frame time', () => {
+    const t = makeEngine({ index: 2 });
+    t.drag([300, 422], [240, 422], 50);
+    t.advance(40);
+    const shown = t.out().pagerPosition;
+    t.engine.pointer(PointerPhase.Down, [
+      { id: 7, x: 200, y: 400, time: (t.now - 8) / 1000 },
+    ]);
+    expect(Math.abs(t.out().pagerPosition - shown) * STRIDE).toBeLessThan(0.5);
+  });
+
+  it('pinches, swipes to close and double taps once the page looks landed', () => {
+    const tail = () => {
+      const t = makeEngine({ index: 1 });
+      t.drag([300, 422], [240, 422], 50);
+      t.advance(350);
+      return t;
+    };
+    const p = tail();
+    p.pinch([195, 422], 100, 250, 300, { release: false });
+    expect(p.page().scale).toBeGreaterThan(1.5);
+    const d = tail();
+    d.drag([195, 422], [195, 650], 200, { release: false });
+    expect(d.out().dismissProgress).toBeGreaterThan(0.5);
+    const z = tail();
+    z.doubleTap([195, 422]);
+    z.settle();
+    expect(z.page().scale).toBeGreaterThan(1.5);
+  });
+
+  it('stays on the current page when a near commit is flicked back', () => {
+    const t = makeEngine({ index: 2 });
+    t.down(1, [390, 422]);
+    for (let i = 1; i <= 40; i++) {
+      t.now += 10;
+      t.move([[1, [390 - i * 9, 422]]]);
+    }
+    t.advance(100);
+    for (let i = 1; i <= 3; i++) {
+      t.now += 8;
+      t.move([[1, [30 + i * 10, 422]]]);
+    }
+    t.up(1, [60, 422]);
+    t.settle();
+    expect(t.out().currentIndex).toBe(2);
+  });
+
+  it('lands on the start page when a fling reverses the drag', () => {
+    const t = makeEngine({ index: 1 });
+    t.down(1, [20, 422]);
+    for (let i = 1; i <= 30; i++) {
+      t.now += 10;
+      t.move([[1, [20 + i * 9, 422]]]);
+    }
+    for (let i = 1; i <= 6; i++) {
+      t.now += 8;
+      t.move([[1, [290 - i * 20, 422]]]);
+    }
+    t.up(1, [170, 422]);
+    t.settle();
+    expect(t.out().currentIndex).toBe(1);
   });
 });

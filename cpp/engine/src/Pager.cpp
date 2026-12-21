@@ -7,6 +7,13 @@
 
 namespace imagepreview {
 
+namespace {
+
+// A release never settles further than this many pages from where the strip is shown.
+constexpr double kMaxSettleTravel = 1.5;
+
+}  // namespace
+
 void Pager::configure(const Config& c) {
   commitFraction_ = c.pagerCommitFraction;
   commitVelocity_ = c.pagerCommitVelocity;
@@ -64,13 +71,22 @@ void Pager::release(float velocityX, double time) {
   const double offset = position_ - base_;
   int32_t target = base_;
   if (std::abs(forwardVelocity) > commitVelocity_) {
-    target = base_ + (forwardVelocity > 0 ? 1 : -1);
+    const bool forward = forwardVelocity > 0;
+    const double dragged = raw_ - dragStart_;
+    const bool reverses = forward ? dragged < 0 : dragged > 0;
+    // A fling along the drag moves one page from the base, a fling against it lands on the nearest page its way.
+    if (!reverses) {
+      target = base_ + (forward ? 1 : -1);
+    } else {
+      target = static_cast<int32_t>(forward ? std::ceil(position_) : std::floor(position_));
+    }
   } else if (offset > commitFraction_) {
     target = base_ + 1;
   } else if (offset < -commitFraction_) {
     target = base_ - 1;
   }
-  target = std::clamp(target, 0, std::max(0, count_ - 1));
+  target = std::clamp(target, std::max(0, base_ - 1), std::min(std::max(0, count_ - 1), base_ + 1));
+  while (target != base_ && std::abs(target - position_) >= kMaxSettleTravel) target += target > base_ ? -1 : 1;
   const bool inRange = position_ >= 0 && position_ <= std::max(0, count_ - 1);
   const double velocity = inRange && stride_ > 0 ? forwardVelocity / stride_ : 0;
   settleTo(target, velocity, time);
@@ -123,6 +139,12 @@ void Pager::settleTo(int32_t target, double velocity, double time) {
 
 double Pager::velocityAt(double time) const {
   return springVelocity(from_ - target_, v0_, std::max(0.0, time - t0_), response_, 1);
+}
+
+float Pager::remainingDistance(double time) const {
+  if (!animating_) return 0;
+  const double t = std::max(0.0, time - t0_);
+  return static_cast<float>(springAmplitude(from_ - target_, v0_, t, response_, 1) * stride_);
 }
 
 bool Pager::step(double time) {

@@ -69,4 +69,45 @@ describe('double tap and one-finger zoom', () => {
     t.settle();
     expect(t.page().scale).toBe(1);
   });
+
+  it('never steps an animation backward when a frame time goes back', () => {
+    const t = makeEngine();
+    t.doubleTap([195, 422]);
+    t.advance(100);
+    const a = t.page().scale;
+    t.now -= 30;
+    t.frame();
+    expect(t.page().scale).toBeGreaterThanOrEqual(a);
+  });
+
+  it('keeps one-finger zoom steady when its finger lifts with another finger down', () => {
+    const t = makeEngine();
+    t.tap([195, 422]);
+    t.advance(60);
+    t.drag([195, 422], [195, 482], 200, { release: false });
+    t.down(2, [300, 700]);
+    const before = t.page().scale;
+    t.up(1, [195, 482]);
+    t.move([[2, [301, 701]]]);
+    expect(t.page().scale).toBeCloseTo(before, 2);
+  });
+
+  it('sends ZoomSettled when a tap stops a zoom animation part way', () => {
+    const t = makeEngine();
+    t.doubleTap([195, 422]);
+    t.advance(60);
+    t.tap([100, 600]);
+    t.advance(400);
+    t.settle();
+    expect(t.eventsOf(EventType.ZoomSettled).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('zooms back out with a second double tap during the zoom in', () => {
+    const t = makeEngine();
+    t.doubleTap([195, 422]);
+    t.advance(100);
+    t.doubleTap([195, 422]);
+    t.settle();
+    expect(t.page().scale).toBe(1);
+  });
 });

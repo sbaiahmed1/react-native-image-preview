@@ -22,8 +22,18 @@ constexpr float kBackBackdropFade = 0.5f;
 constexpr float kZoomedScale = 1.01f;
 // Zoom in and zoom out commands multiply or divide the scale by this step.
 constexpr float kZoomStep = 1.5f;
-// GoTo commands carry this flag in their argument to jump without animation.
-constexpr int32_t kGoToWithoutAnimation = 0x10000;
+
+bool finiteRect(const Rect& r) {
+  return std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.width) && std::isfinite(r.height);
+}
+
+// A trigger the engine can fly from: finite, with a drawn rect that has an area.
+bool usableTrigger(const TriggerRect& t) {
+  return finiteRect(t.drawn) && finiteRect(t.clip) && std::isfinite(t.cornerRadius) && t.drawn.width > 0 &&
+         t.drawn.height > 0;
+}
+
+float sanitizedSide(float value) { return std::isfinite(value) && value > 0 ? value : 0; }
 
 }  // namespace
 
@@ -101,8 +111,13 @@ void EngineState::onViewport(Size size, Insets newInsets) {
 }
 
 void EngineState::onCommand(Command command, int32_t argument, double time) {
+  advanceClock(time);
+  if (command == Command::Close) {
+    requestClose(CloseReason::Command, Vec2{0, 0});
+    updateOutput();
+    return;
+  }
   if (inputLocked() || pointers.count() > 0) return;
-  if (std::isfinite(time)) lastTime = time;
   const Vec2 center{viewport.width / 2, viewport.height / 2};
   switch (command) {
     case Command::Next:
@@ -111,12 +126,13 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
       if (target >= 0 && target < itemCount()) pager.goTo(target, true, lastTime);
       break;
     }
-    case Command::GoTo: {
-      const bool animated = (argument & kGoToWithoutAnimation) == 0;
-      pager.goTo(argument & 0xFFFF, animated, lastTime);
-      if (!animated) settlePager();
+    case Command::GoTo:
+      pager.goTo(argument, true, lastTime);
       break;
-    }
+    case Command::JumpTo:
+      pager.goTo(argument, false, lastTime);
+      settlePager();
+      break;
     case Command::ZoomIn:
     case Command::ZoomOut:
       if (canZoom()) {
@@ -129,15 +145,15 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
       if (canZoom()) zoom.animateTo(1, center, lastTime);
       break;
     case Command::Close:
-      requestClose(CloseReason::Command, Vec2{0, 0});
       break;
   }
   updateOutput();
 }
 
 void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time) {
-  if (inputLocked() || pointers.count() > 0 || !canZoom()) return;
-  if (std::isfinite(time)) lastTime = time;
+  advanceClock(time);
+  const bool finite = std::isfinite(deltaX) && std::isfinite(deltaY) && std::isfinite(x) && std::isfinite(y);
+  if (!finite || inputLocked() || pointers.count() > 0 || !canZoom()) return;
   if (pinch) {
     zoom.zoomAround(static_cast<float>(zoom.scale() * std::exp(-deltaY * config.wheelZoomRate)), Vec2{x, y});
   } else if (!zoom.atFit()) {
@@ -146,11 +162,11 @@ void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pin
   updateOutput();
 }
 
-void EngineState::onItems(int32_t count, int32_t index) {
+void EngineState::onItems(int32_t count, int32_t index, bool currentReplaced) {
   const bool hadItems = itemCount() > 0;
   items.resize(static_cast<size_t>(std::max(count, 0)));
   const int32_t clamped = itemCount() == 0 ? 0 : std::clamp(index, 0, itemCount() - 1);
-  const bool changed = clamped != settledIndex;
+  const bool changed = clamped != settledIndex || currentReplaced;
   updateLayout();
   pager.goTo(clamped, false, lastTime);
   settledIndex = pager.index();
@@ -159,11 +175,24 @@ void EngineState::onItems(int32_t count, int32_t index) {
   updateOutput();
 }
 
+void EngineState::onItemZoomable(int32_t index, bool zoomable) {
+  if (index < 0 || index >= itemCount()) return;
+  items[static_cast<size_t>(index)].zoomable = zoomable;
+  if (zoomable || index != zoom.page()) return;
+  const bool zoomGesture =
+      gesture == Gesture::Pinching || gesture == Gesture::Panning || gesture == Gesture::OneFingerZoom;
+  if (zoomGesture) gesture = Gesture::Passive;
+  if (zoom.atFit() && !zoom.animating() && !zoomGesture) return;
+  zoom.setPage(index, fitFor(index), viewport);
+  emit(EventType::ZoomSettled, index, CloseReason::None, 1, 0, 0);
+  updateOutput();
+}
+
 void EngineState::startClose(double time) {
   closePending = false;
   phase = TransitionPhase::Closing;
   transitionProgress = 0;
-  const Pose from = gesturePose();
+  const Pose from = currentPose();
   if (reduceMotion) {
     Pose to = from;
     to.opacity = 0;
@@ -211,6 +240,7 @@ void EngineState::stepBack(double time) {
 }
 
 void EngineState::onBack(BackPhase backPhase, float progress, double time) {
+  time = advanceClock(time);
   if (closing) return;
   switch (backPhase) {
     case BackPhase::Start:
@@ -233,6 +263,15 @@ void EngineState::onBack(BackPhase backPhase, float progress, double time) {
       break;
   }
   updateOutput();
+}
+
+double EngineState::advanceClock(double time) {
+  if (std::isfinite(time)) lastTime = std::max(lastTime, time);
+  return lastTime;
+}
+
+bool EngineState::openingFlight() const {
+  return transition.owns() && transition.phase() == TransitionPhase::Opening;
 }
 
 bool EngineState::inputLocked() const {
@@ -261,6 +300,11 @@ void EngineState::resetForOpen() {
 }
 
 void EngineState::openFrom(const TriggerRect& trigger, double time) {
+  if (!usableTrigger(trigger)) {
+    openPlain(time);
+    return;
+  }
+  time = advanceClock(time);
   resetForOpen();
   const Pose to = fitPose();
   if (reduceMotion) {
@@ -276,6 +320,7 @@ void EngineState::openFrom(const TriggerRect& trigger, double time) {
 }
 
 void EngineState::openPlain(double time) {
+  time = advanceClock(time);
   resetForOpen();
   const Pose to = fitPose();
   Pose from = reduceMotion ? to : scaledAround(to, dismiss.center(), kPlainOpenScale);
@@ -489,7 +534,9 @@ void Engine::setConfig(const Config& config) {
 
 const Config& Engine::config() const { return state_->config; }
 
-void Engine::setViewport(Size size, Insets insets) { state_->onViewport(size, insets); }
+void Engine::setViewport(Size size, Insets insets) {
+  state_->onViewport(Size{sanitizedSide(size.width), sanitizedSide(size.height)}, insets);
+}
 
 void Engine::setLayoutDirection(bool rtl) {
   state_->rtl = rtl;
@@ -498,7 +545,9 @@ void Engine::setLayoutDirection(bool rtl) {
 
 void Engine::setReduceMotion(bool reduceMotion) { state_->reduceMotion = reduceMotion; }
 
-void Engine::setItems(int32_t count, int32_t index) { state_->onItems(count, index); }
+void Engine::setItems(int32_t count, int32_t index, bool currentReplaced) {
+  state_->onItems(count, index, currentReplaced);
+}
 
 void Engine::setItemSize(int32_t index, Size size) {
   EngineState& s = *state_;
@@ -508,14 +557,32 @@ void Engine::setItemSize(int32_t index, Size size) {
   s.updateOutput();
 }
 
-void Engine::setItemZoomable(int32_t index, bool zoomable) {
-  EngineState& s = *state_;
-  if (index < 0 || index >= s.itemCount()) return;
-  s.items[static_cast<size_t>(index)].zoomable = zoomable;
-}
+void Engine::setItemZoomable(int32_t index, bool zoomable) { state_->onItemZoomable(index, zoomable); }
 
 void Engine::pointer(PointerPhase phase, const PointerSample* samples, int32_t count) {
-  state_->onPointer(phase, samples, samples != nullptr ? std::max(count, 0) : 0);
+  EngineState& s = *state_;
+  const int32_t total = samples != nullptr ? std::max(count, 0) : 0;
+  if (total == 0) {
+    s.onPointer(phase, nullptr, 0);
+    return;
+  }
+  constexpr int32_t kChunk = 64;
+  PointerSample clean[kChunk];
+  for (int32_t start = 0; start < total; start += kChunk) {
+    int32_t n = 0;
+    for (int32_t i = start; i < std::min(total, start + kChunk); i++) {
+      PointerSample p = samples[i];
+      if (!std::isfinite(p.time)) p.time = s.lastTime;
+      if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
+        if (phase == PointerPhase::Down || !s.pointers.tracked(p.id)) continue;
+        const Vec2 last = s.pointers.position(p.id);
+        p.x = last.x;
+        p.y = last.y;
+      }
+      clean[n++] = p;
+    }
+    if (n > 0 || phase == PointerPhase::Cancel) s.onPointer(phase, clean, n);
+  }
 }
 
 void Engine::childClaimed(bool claimed) { state_->onChildClaimed(claimed); }
@@ -525,8 +592,8 @@ void Engine::openFrom(const TriggerRect& trigger, double time) { state_->openFro
 void Engine::openWithoutTrigger(double time) { state_->openPlain(time); }
 
 void Engine::setCloseTarget(const TriggerRect* target) {
-  state_->hasCloseTarget = target != nullptr;
-  if (target != nullptr) state_->closeTarget = *target;
+  state_->hasCloseTarget = target != nullptr && usableTrigger(*target);
+  if (state_->hasCloseTarget) state_->closeTarget = *target;
 }
 
 void Engine::command(Command command, int32_t argument, double time) {
@@ -541,7 +608,7 @@ void Engine::wheel(float deltaX, float deltaY, float x, float y, bool pinch, dou
 
 bool Engine::frame(double time) {
   EngineState& s = *state_;
-  if (std::isfinite(time)) s.lastTime = time;
+  s.advanceClock(time);
   s.processTimers(s.lastTime);
   if (s.closePending) s.startClose(s.lastTime);
   if (s.finishCloseNow) s.finishClose();

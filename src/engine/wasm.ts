@@ -16,7 +16,12 @@ export interface EngineExports {
   ): void;
   ipv_set_rtl(handle: number, rtl: number): void;
   ipv_set_reduce_motion(handle: number, reduce: number): void;
-  ipv_set_items(handle: number, count: number, index: number): void;
+  ipv_set_items(
+    handle: number,
+    count: number,
+    index: number,
+    replaced: number
+  ): void;
   ipv_set_item_size(
     handle: number,
     index: number,

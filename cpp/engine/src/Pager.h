@@ -27,6 +27,8 @@ class Pager {
   void resume(double time);
   // Advances to time and returns true when it lands on its target page during this step.
   bool step(double time);
+  // Upper bound in points of the distance a running settle still travels from time on.
+  float remainingDistance(double time) const;
 
   float position() const { return static_cast<float>(position_); }
   int32_t index() const { return target_; }

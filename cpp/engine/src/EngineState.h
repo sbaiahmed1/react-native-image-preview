@@ -40,6 +40,8 @@ struct TapState {
   Vec2 point{0, 0};
   bool secondTap = false;
   bool multiTouch = false;
+  bool caughtMotion = false;
+  bool silent = false;
   bool longPressArmed = false;
   double longPressAt = 0;
   Vec2 downPoint{0, 0};
@@ -79,6 +81,7 @@ struct EngineState {
   int32_t driverId = -1;
   Vec2 anchor{0, 0};
   float panExcess = 0;
+  bool zoomCaught = false;
   bool closing = false;
   bool closePending = false;
   bool finishCloseNow = false;
@@ -101,6 +104,8 @@ struct EngineState {
   Pose currentPose() const;
   Pose triggerPose(const TriggerRect& trigger) const;
   bool inputLocked() const;
+  bool openingFlight() const;
+  double advanceClock(double time);
   void resetForOpen();
   void openFrom(const TriggerRect& trigger, double time);
   void openPlain(double time);
@@ -110,7 +115,8 @@ struct EngineState {
   void settlePager();
   void finishClose();
   void onViewport(Size size, Insets insets);
-  void onItems(int32_t count, int32_t index);
+  void onItems(int32_t count, int32_t index, bool currentReplaced);
+  void onItemZoomable(int32_t index, bool zoomable);
   void onCommand(Command command, int32_t argument, double time);
   void onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
   Rect contentRect(int32_t i) const;
@@ -126,7 +132,8 @@ struct EngineState {
   void onTap(const PointerSample& sample);
   void decideClaim();
   void processTimers(double time);
-  void interrupt(double time);
+  // Stops running animations where they are and returns whether anything was moving.
+  bool interrupt(double time);
   void stepPager(double time);
   void stepZoom(double time);
   void startPaging(int32_t id);

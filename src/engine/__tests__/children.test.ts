@@ -36,4 +36,13 @@ describe('custom pages and child claims', () => {
     t.drag([195, 422], [195, 522], 200, { release: false });
     expect(t.out().dismissProgress).toBeGreaterThan(0);
   });
+
+  it('returns a page made non-zoomable while zoomed to fit', () => {
+    const t = makeEngine();
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    t.engine.setItemZoomable(0, false);
+    t.frame();
+    expect(t.page().scale).toBe(1);
+  });
 });

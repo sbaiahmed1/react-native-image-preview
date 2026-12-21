@@ -16,7 +16,7 @@ class PointerTracker {
   bool down(const PointerSample& sample);
   // Returns false for an id that is not tracked.
   bool move(const PointerSample& sample);
-  // Records the lift, returns the pointer's velocity from samples taken at or after since, and forgets it.
+  // Records the lift, returns the pointer's velocity from samples taken at or after since (0 when the finger paused before lifting), and forgets it.
   Vec2 release(const PointerSample& sample, double since);
   void clear();
 

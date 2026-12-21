@@ -19,10 +19,8 @@ export enum Command {
   ZoomOut = 4,
   ResetZoom = 5,
   Close = 6,
+  JumpTo = 7,
 }
-
-/** Added to a GoTo command's index to jump without animation. */
-export const GO_TO_WITHOUT_ANIMATION = 0x10000;
 
 export enum BackPhase {
   Start = 0,

@@ -48,4 +48,17 @@ describe('size and item changes', () => {
       expect.objectContaining({ index: 2 }),
     ]);
   });
+
+  it('resets the zoom when the current item is replaced at the same index', () => {
+    const t = makeEngine({ index: 2 });
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    t.engine.setItems(4, 2, true);
+    t.engine.setItemSize(2, 3000, 4000);
+    t.frame();
+    expect(t.page().scale).toBe(1);
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 2 }),
+    ]);
+  });
 });

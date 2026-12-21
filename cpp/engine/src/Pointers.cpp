@@ -59,8 +59,9 @@ bool PointerTracker::move(const PointerSample& s) {
 Vec2 PointerTracker::release(const PointerSample& s, double since) {
   Pointer* p = find(s.id);
   if (p == nullptr) return Vec2{0, 0};
+  const bool paused = p->size > 0 && s.time - p->history[(p->head + kHistory - 1) % kHistory].time > stale_;
   record(*p, s);
-  const Vec2 v = velocity(s.id, s.time, since);
+  const Vec2 v = paused ? Vec2{0, 0} : velocity(s.id, s.time, since);
   p->active = false;
   return v;
 }
