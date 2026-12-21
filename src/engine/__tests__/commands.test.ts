@@ -1,5 +1,10 @@
 import { makeEngine } from './harness';
-import { Command, EventType, CloseReason } from '../types';
+import {
+  Command,
+  EventType,
+  CloseReason,
+  GO_TO_WITHOUT_ANIMATION,
+} from '../types';
 
 describe('commands and wheel', () => {
   const now = (t: ReturnType<typeof makeEngine>) => t.now / 1000;
@@ -9,7 +14,7 @@ describe('commands and wheel', () => {
     t.engine.command(Command.Next, 0, now(t));
     t.settle();
     expect(t.out().currentIndex).toBe(1);
-    t.engine.command(Command.GoTo, 4 | 0x10000, now(t));
+    t.engine.command(Command.GoTo, 4 + GO_TO_WITHOUT_ANIMATION, now(t));
     t.frame();
     expect(t.out().pagerPosition).toBe(4);
     t.engine.command(Command.Next, 0, now(t));

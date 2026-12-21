@@ -21,6 +21,9 @@ export enum Command {
   Close = 6,
 }
 
+/** Added to a GoTo command's index to jump without animation. */
+export const GO_TO_WITHOUT_ANIMATION = 0x10000;
+
 export enum BackPhase {
   Start = 0,
   Progress = 1,
