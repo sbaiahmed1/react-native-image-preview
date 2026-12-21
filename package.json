@@ -35,6 +35,8 @@
   "scripts": {
     "example": "yarn workspace react-native-image-preview-reanimated-example",
     "test": "jest",
+    "engine:wasm": "sh scripts/build-engine-wasm.sh",
+    "engine:check": "sh scripts/check-engine-host.sh",
     "typecheck": "tsc",
     "lint": "eslint \"**/*.{js,ts,tsx}\"",
     "clean": "del-cli lib",
@@ -99,6 +101,10 @@
     "modulePathIgnorePatterns": [
       "<rootDir>/example/node_modules",
       "<rootDir>/lib/"
+    ],
+    "globalSetup": "<rootDir>/scripts/jest-global-setup.js",
+    "testMatch": [
+      "**/__tests__/**/*.test.[jt]s?(x)"
     ]
   },
   "commitlint": {

@@ -1,0 +1,222 @@
+export enum Platform {
+  IOS = 0,
+  Android = 1,
+  Web = 2,
+}
+
+export enum PointerPhase {
+  Down = 0,
+  Move = 1,
+  Up = 2,
+  Cancel = 3,
+}
+
+export enum Command {
+  Next = 0,
+  Previous = 1,
+  GoTo = 2,
+  ZoomIn = 3,
+  ZoomOut = 4,
+  ResetZoom = 5,
+  Close = 6,
+}
+
+export enum BackPhase {
+  Start = 0,
+  Progress = 1,
+  Cancel = 2,
+  Commit = 3,
+}
+
+export enum EventType {
+  IndexChanged = 1,
+  ZoomSettled = 2,
+  CloseRequested = 3,
+  Opened = 4,
+  Closed = 5,
+  SingleTap = 6,
+  LongPress = 7,
+  ZoomLimit = 8,
+  CloseThreshold = 9,
+}
+
+export enum CloseReason {
+  None = 0,
+  Swipe = 1,
+  Pinch = 2,
+  Back = 3,
+  // Mirrors the C++ name, no initializer here refers to the Command enum.
+  // eslint-disable-next-line @typescript-eslint/no-shadow
+  Command = 4,
+}
+
+export enum TransitionPhase {
+  None = 0,
+  Opening = 1,
+  Closing = 2,
+}
+
+export enum Claim {
+  Undecided = 0,
+  Claimed = 1,
+  Declined = 2,
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Insets {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+
+/** Rects in viewport coordinates. */
+export interface TriggerRect {
+  drawn: Rect;
+  clip: Rect;
+  cornerRadius: number;
+}
+
+/** A fit point p shows at (translateX, translateY) + p * scale in page coordinates. */
+export interface PageTransform {
+  index: number;
+  scale: number;
+  translateX: number;
+  translateY: number;
+}
+
+export interface EngineOutput {
+  pagerPosition: number;
+  currentIndex: number;
+  mountedCount: number;
+  /** Always three entries, only the first `mountedCount` are in use. */
+  pages: PageTransform[];
+  dismissProgress: number;
+  backdropOpacity: number;
+  chromeVisibility: number;
+  contentOpacity: number;
+  transitionPhase: TransitionPhase;
+  transitionProgress: number;
+  clipRect: Rect;
+  cornerRadius: number;
+  claim: Claim;
+  needsFrame: boolean;
+}
+
+export interface EngineEvent {
+  type: EventType;
+  index: number;
+  reason: CloseReason;
+  value: number;
+  x: number;
+  y: number;
+}
+
+export interface FitInfo {
+  fit: Rect;
+  fillScale: number;
+  maxScale: number;
+  doubleTapScale: number;
+}
+
+/** Time in seconds on the same clock as frame times. */
+export interface PointerSample {
+  id: number;
+  x: number;
+  y: number;
+  time: number;
+}
+
+export interface EngineConfig {
+  touchSlop: number;
+  tapSlop: number;
+  doubleTapTimeout: number;
+  longPressDuration: number;
+  pageGap: number;
+  pagerCommitFraction: number;
+  pagerCommitVelocity: number;
+  pagerSpringResponse: number;
+  zoomSpringResponse: number;
+  doubleTapFillRatio: number;
+  doubleTapScale: number;
+  maxScaleFit: number;
+  maxScaleFill: number;
+  zoomRubberLimit: number;
+  rubberBandConstant: number;
+  decelerationRate: number;
+  pinchCloseScale: number;
+  pinchCloseVelocity: number;
+  nearFitSnap: number;
+  dismissCommitFraction: number;
+  dismissCommitVelocity: number;
+  dismissDirectionVelocity: number;
+  dismissShrink: number;
+  dismissFlySpeed: number;
+  dismissSpringResponse: number;
+  dismissSpringDamping: number;
+  chromeFadeDistance: number;
+  backdropFadeFactor: number;
+  transitionSpringResponse: number;
+  chromeDelayFraction: number;
+  reduceMotionFadeDuration: number;
+  backShrink: number;
+  oneFingerZoomRate: number;
+  chromeAnimationDuration: number;
+  swipeToCloseEnabled: number;
+  pinchToCloseEnabled: number;
+  velocityWindow: number;
+  velocityStaleTime: number;
+  wheelZoomRate: number;
+}
+
+/** Keys follow the field order of the C++ Config struct. */
+export const CONFIG_KEYS: Record<keyof EngineConfig, number> = {
+  touchSlop: 0,
+  tapSlop: 1,
+  doubleTapTimeout: 2,
+  longPressDuration: 3,
+  pageGap: 4,
+  pagerCommitFraction: 5,
+  pagerCommitVelocity: 6,
+  pagerSpringResponse: 7,
+  zoomSpringResponse: 8,
+  doubleTapFillRatio: 9,
+  doubleTapScale: 10,
+  maxScaleFit: 11,
+  maxScaleFill: 12,
+  zoomRubberLimit: 13,
+  rubberBandConstant: 14,
+  decelerationRate: 15,
+  pinchCloseScale: 16,
+  pinchCloseVelocity: 17,
+  nearFitSnap: 18,
+  dismissCommitFraction: 19,
+  dismissCommitVelocity: 20,
+  dismissDirectionVelocity: 21,
+  dismissShrink: 22,
+  dismissFlySpeed: 23,
+  dismissSpringResponse: 24,
+  dismissSpringDamping: 25,
+  chromeFadeDistance: 26,
+  backdropFadeFactor: 27,
+  transitionSpringResponse: 28,
+  chromeDelayFraction: 29,
+  reduceMotionFadeDuration: 30,
+  backShrink: 31,
+  oneFingerZoomRate: 32,
+  chromeAnimationDuration: 33,
+  swipeToCloseEnabled: 34,
+  pinchToCloseEnabled: 35,
+  velocityWindow: 36,
+  velocityStaleTime: 37,
+  wheelZoomRate: 38,
+};
+
+export const OUTPUT_SIZE = 112;
+export const EVENT_SIZE = 24;

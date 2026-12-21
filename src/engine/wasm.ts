@@ -1,0 +1,147 @@
+/** The C ABI of the engine's WebAssembly build, see cpp/engine/wasm/Bindings.cpp. */
+export interface EngineExports {
+  memory: { buffer: ArrayBuffer };
+  _initialize(): void;
+  ipv_create(platform: number): number;
+  ipv_destroy(handle: number): void;
+  ipv_set_config(handle: number, key: number, value: number): void;
+  ipv_set_viewport(
+    handle: number,
+    width: number,
+    height: number,
+    top: number,
+    left: number,
+    bottom: number,
+    right: number
+  ): void;
+  ipv_set_rtl(handle: number, rtl: number): void;
+  ipv_set_reduce_motion(handle: number, reduce: number): void;
+  ipv_set_items(handle: number, count: number, index: number): void;
+  ipv_set_item_size(
+    handle: number,
+    index: number,
+    width: number,
+    height: number
+  ): void;
+  ipv_set_item_zoomable(handle: number, index: number, zoomable: number): void;
+  ipv_scratch(handle: number): number;
+  ipv_pointer(handle: number, phase: number, count: number): void;
+  ipv_child_claimed(handle: number, claimed: number): void;
+  ipv_open_from(
+    handle: number,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+    cx: number,
+    cy: number,
+    cw: number,
+    ch: number,
+    radius: number,
+    time: number
+  ): void;
+  ipv_open_plain(handle: number, time: number): void;
+  ipv_set_close_target(
+    handle: number,
+    has: number,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+    cx: number,
+    cy: number,
+    cw: number,
+    ch: number,
+    radius: number
+  ): void;
+  ipv_command(
+    handle: number,
+    command: number,
+    argument: number,
+    time: number
+  ): void;
+  ipv_back(handle: number, phase: number, progress: number, time: number): void;
+  ipv_wheel(
+    handle: number,
+    dx: number,
+    dy: number,
+    x: number,
+    y: number,
+    pinch: number,
+    time: number
+  ): void;
+  ipv_frame(handle: number, time: number): number;
+  ipv_output(handle: number): number;
+  ipv_output_size(): number;
+  ipv_event_size(): number;
+  ipv_event_count(handle: number): number;
+  ipv_event_ptr(handle: number, index: number): number;
+  ipv_clear_events(handle: number): void;
+  ipv_fit_info(handle: number, index: number): number;
+  ipv_release_velocity(handle: number): number;
+}
+
+export interface EngineModule {
+  exports: EngineExports;
+}
+
+interface WebAssemblyApi {
+  Module: new (bytes: Uint8Array) => object;
+  Instance: new (
+    module: object,
+    imports: object
+  ) => { exports: Record<string, unknown> };
+  compile(bytes: ArrayBuffer): Promise<object>;
+}
+
+const imports = {
+  env: {},
+  wasi_snapshot_preview1: {
+    proc_exit() {},
+    fd_write: () => 0,
+    fd_close: () => 0,
+    fd_seek: () => 0,
+  },
+};
+
+function webAssembly(): WebAssemblyApi {
+  const api = (globalThis as { WebAssembly?: WebAssemblyApi }).WebAssembly;
+  if (!api) {
+    throw new Error(
+      'The image preview engine needs WebAssembly, which this runtime does not provide.'
+    );
+  }
+  return api;
+}
+
+function instantiate(api: WebAssemblyApi, compiled: object): EngineModule {
+  const instance = new api.Instance(compiled, imports);
+  const exports = instance.exports as unknown as EngineExports;
+  exports._initialize();
+  return { exports };
+}
+
+/** Compiles and starts the engine synchronously, for Node and tests. */
+export function loadEngineModuleSync(bytes: Uint8Array): EngineModule {
+  const api = webAssembly();
+  return instantiate(api, new api.Module(bytes));
+}
+
+/** Compiles and starts the engine without blocking, for browsers. */
+export async function loadEngineModule(
+  source: ArrayBuffer
+): Promise<EngineModule> {
+  const api = webAssembly();
+  return instantiate(api, await api.compile(source));
+}
+
+/** Struct sizes as compiled, to check them against the TypeScript layout. */
+export function readEngineSizes(module: EngineModule): {
+  output: number;
+  event: number;
+} {
+  return {
+    output: module.exports.ipv_output_size(),
+    event: module.exports.ipv_event_size(),
+  };
+}

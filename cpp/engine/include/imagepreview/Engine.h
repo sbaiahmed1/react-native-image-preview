@@ -1,0 +1,217 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+namespace imagepreview {
+
+struct Vec2 {
+  float x;
+  float y;
+};
+
+struct Size {
+  float width;
+  float height;
+};
+
+struct Rect {
+  float x;
+  float y;
+  float width;
+  float height;
+};
+
+struct Insets {
+  float top;
+  float left;
+  float bottom;
+  float right;
+};
+
+enum class Platform : int32_t { IOS = 0, Android = 1, Web = 2 };
+
+enum class PointerPhase : int32_t { Down = 0, Move = 1, Up = 2, Cancel = 3 };
+
+// Down and Up carry the changed pointer, Move carries every active pointer at one time.
+struct PointerSample {
+  int32_t id;
+  float x;
+  float y;
+  double time;
+};
+
+enum class Command : int32_t {
+  Next = 0,
+  Previous = 1,
+  GoTo = 2,
+  ZoomIn = 3,
+  ZoomOut = 4,
+  ResetZoom = 5,
+  Close = 6,
+};
+
+enum class BackPhase : int32_t { Start = 0, Progress = 1, Cancel = 2, Commit = 3 };
+
+enum class EventType : int32_t {
+  IndexChanged = 1,
+  ZoomSettled = 2,
+  CloseRequested = 3,
+  Opened = 4,
+  Closed = 5,
+  SingleTap = 6,
+  LongPress = 7,
+  ZoomLimit = 8,
+  CloseThreshold = 9,
+};
+
+enum class CloseReason : int32_t { None = 0, Swipe = 1, Pinch = 2, Back = 3, Command = 4 };
+
+enum class TransitionPhase : int32_t { None = 0, Opening = 1, Closing = 2 };
+
+enum class Claim : int32_t { Undecided = 0, Claimed = 1, Declined = 2 };
+
+// Rects in viewport coordinates.
+struct TriggerRect {
+  Rect drawn;
+  Rect clip;
+  float cornerRadius;
+};
+
+// A fit point p shows at (translateX, translateY) + p * scale in page coordinates.
+struct PageTransform {
+  int32_t index;
+  float scale;
+  float translateX;
+  float translateY;
+};
+
+struct Output {
+  float pagerPosition;
+  int32_t currentIndex;
+  int32_t mountedCount;
+  PageTransform pages[3];
+  float dismissProgress;
+  float backdropOpacity;
+  float chromeVisibility;
+  float contentOpacity;
+  TransitionPhase transitionPhase;
+  float transitionProgress;
+  Rect clipRect;
+  float cornerRadius;
+  Claim claim;
+  int32_t needsFrame;
+};
+
+static_assert(sizeof(Output) == 112, "Output layout is shared with TypeScript");
+
+struct Event {
+  EventType type;
+  int32_t index;
+  CloseReason reason;
+  float value;
+  float x;
+  float y;
+};
+
+static_assert(sizeof(Event) == 24, "Event layout is shared with TypeScript");
+
+struct FitInfo {
+  Rect fit;
+  float fillScale;
+  float maxScale;
+  float doubleTapScale;
+};
+
+// Lengths in points, times in seconds, velocities in points per second.
+struct Config {
+  double touchSlop = 10;
+  double tapSlop = 20;
+  double doubleTapTimeout = 0.25;
+  double longPressDuration = 0.5;
+  double pageGap = 20;
+  double pagerCommitFraction = 0.3333;
+  double pagerCommitVelocity = 650;
+  double pagerSpringResponse = 0.3;
+  double zoomSpringResponse = 0.3;
+  double doubleTapFillRatio = 1.25;
+  double doubleTapScale = 2.5;
+  double maxScaleFit = 4;
+  double maxScaleFill = 2;
+  double zoomRubberLimit = 0.5;
+  double rubberBandConstant = 0.55;
+  double decelerationRate = 0.998;
+  double pinchCloseScale = 0.75;
+  double pinchCloseVelocity = 1.5;
+  double nearFitSnap = 0.03;
+  double dismissCommitFraction = 0.25;
+  double dismissCommitVelocity = 1000;
+  double dismissDirectionVelocity = 500;
+  double dismissShrink = 0.2;
+  double dismissFlySpeed = 2500;
+  double dismissSpringResponse = 0.4;
+  double dismissSpringDamping = 0.86;
+  double chromeFadeDistance = 50;
+  double backdropFadeFactor = 1.5;
+  double transitionSpringResponse = 0.35;
+  double chromeDelayFraction = 0.6;
+  double reduceMotionFadeDuration = 0.2;
+  double backShrink = 0.1;
+  double oneFingerZoomRate = 0.008;
+  double chromeAnimationDuration = 0.2;
+  bool swipeToCloseEnabled = true;
+  bool pinchToCloseEnabled = true;
+  double velocityWindow = 0.08;
+  double velocityStaleTime = 0.04;
+  double wheelZoomRate = 0.01;
+};
+
+Config defaultConfig(Platform platform);
+
+// Sets one field by its index in the Config declaration order. Returns false for an unknown key.
+bool setConfigValue(Config& config, int32_t key, double value);
+
+struct EngineState;
+
+class Engine {
+ public:
+  explicit Engine(Platform platform);
+  ~Engine();
+  Engine(const Engine&) = delete;
+  Engine& operator=(const Engine&) = delete;
+
+  void setConfig(const Config& config);
+  const Config& config() const;
+
+  void setViewport(Size size, Insets insets);
+  void setLayoutDirection(bool rtl);
+  void setReduceMotion(bool reduceMotion);
+  void setItems(int32_t count, int32_t index);
+  void setItemSize(int32_t index, Size size);
+  void setItemZoomable(int32_t index, bool zoomable);
+
+  void pointer(PointerPhase phase, const PointerSample* samples, int32_t count);
+  void childClaimed(bool claimed);
+
+  void openFrom(const TriggerRect& trigger, double time);
+  void openWithoutTrigger(double time);
+  void setCloseTarget(const TriggerRect* target);
+  void command(Command command, int32_t argument, double time);
+  void back(BackPhase phase, float progress, double time);
+  void wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
+
+  // Advances to the time the next frame shows. Returns whether more frames are needed.
+  bool frame(double time);
+
+  const Output& output() const;
+  int32_t eventCount() const;
+  const Event& eventAt(int32_t index) const;
+  void clearEvents();
+  FitInfo fitInfo(int32_t index) const;
+  Vec2 lastReleaseVelocity() const;
+
+ private:
+  std::unique_ptr<EngineState> state_;
+};
+
+}  // namespace imagepreview

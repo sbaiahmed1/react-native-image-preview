@@ -35,6 +35,14 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 7.0.5
+
+      - name: Check the engine builds as plain C++
+        run: yarn engine:check
+
       - name: Run unit tests
         run: yarn test --maxWorkers=2 --coverage
 
