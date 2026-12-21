@@ -1,73 +1,69 @@
 #include "imagepreview/Engine.h"
 
 #include <algorithm>
-#include <vector>
+#include <cmath>
 
+#include "EngineState.h"
 #include "Layout.h"
 
 namespace imagepreview {
 
-namespace {
+EngineState::EngineState(Platform p) : platform(p), config(defaultConfig(p)) {
+  applyConfig();
+  updateOutput();
+}
 
-constexpr int32_t kMaxEvents = 64;
+void EngineState::applyConfig() { pointers.configure(config.velocityWindow, config.velocityStaleTime); }
 
-struct Item {
-  Size size{0, 0};
-  bool zoomable = true;
-};
+int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }
 
-}  // namespace
+FitInfo EngineState::fitFor(int32_t i) const {
+  const Size size = i >= 0 && i < itemCount() ? items[static_cast<size_t>(i)].size : Size{0, 0};
+  return computeFit(viewport, size, config);
+}
 
-struct EngineState {
-  Platform platform;
-  Config config;
-  Size viewport{0, 0};
-  Insets insets{0, 0, 0, 0};
-  bool rtl = false;
-  bool reduceMotion = false;
-  std::vector<Item> items;
-  int32_t index = 0;
-  Output output{};
-  Event events[kMaxEvents]{};
-  int32_t eventCount = 0;
-  Vec2 releaseVelocity{0, 0};
+PageTransform EngineState::restingTransform(int32_t i) const {
+  const Rect fit = fitFor(i).fit;
+  return PageTransform{i, 1, fit.x, fit.y};
+}
 
-  explicit EngineState(Platform p) : platform(p), config(defaultConfig(p)) { updateOutput(); }
+Rect EngineState::contentRect(int32_t i) const {
+  const PageTransform t = restingTransform(i);
+  const Rect fit = fitFor(i).fit;
+  return Rect{t.translateX, t.translateY, fit.width * t.scale, fit.height * t.scale};
+}
 
-  int32_t itemCount() const { return static_cast<int32_t>(items.size()); }
+void EngineState::emit(EventType type, int32_t eventIndex, CloseReason reason, float value, float x, float y) {
+  if (eventCount >= kMaxEvents) return;
+  events[eventCount++] = Event{type, eventIndex, reason, value, x, y};
+}
 
-  FitInfo fitFor(int32_t i) const {
-    const Size size = i >= 0 && i < itemCount() ? items[static_cast<size_t>(i)].size : Size{0, 0};
-    return computeFit(viewport, size, config);
+bool EngineState::needsFrame() const {
+  const bool waitingForLongPress = gesture == Gesture::Pending && taps.longPressArmed && pointers.count() == 1;
+  return taps.pending || waitingForLongPress;
+}
+
+void EngineState::updateOutput() {
+  Output& o = output;
+  o.pagerPosition = static_cast<float>(index);
+  o.currentIndex = index;
+  o.mountedCount = 0;
+  if (itemCount() > 0) {
+    const int32_t first = std::max(0, index - 1);
+    const int32_t last = std::min(itemCount() - 1, index + 1);
+    for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
   }
-
-  PageTransform restingTransform(int32_t i) const {
-    const Rect fit = fitFor(i).fit;
-    return PageTransform{i, 1, fit.x, fit.y};
-  }
-
-  void updateOutput() {
-    Output& o = output;
-    o.pagerPosition = static_cast<float>(index);
-    o.currentIndex = index;
-    o.mountedCount = 0;
-    if (itemCount() > 0) {
-      const int32_t first = std::max(0, index - 1);
-      const int32_t last = std::min(itemCount() - 1, index + 1);
-      for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
-    }
-    o.dismissProgress = 0;
-    o.backdropOpacity = 1;
-    o.chromeVisibility = 1;
-    o.contentOpacity = 1;
-    o.transitionPhase = TransitionPhase::None;
-    o.transitionProgress = 0;
-    o.clipRect = Rect{0, 0, 0, 0};
-    o.cornerRadius = 0;
-    o.claim = Claim::Undecided;
-    o.needsFrame = 0;
-  }
-};
+  o.dismissProgress = 0;
+  o.backdropOpacity = 1;
+  o.chromeVisibility = 1;
+  o.contentOpacity = 1;
+  o.transitionPhase = TransitionPhase::None;
+  o.transitionProgress = 0;
+  o.clipRect = Rect{0, 0, 0, 0};
+  o.cornerRadius = 0;
+  o.claim = gesture == Gesture::Claimed ? Claim::Claimed : Claim::Undecided;
+  o.needsFrame = needsFrame() ? 1 : 0;
+}
 
 Config defaultConfig(Platform platform) {
   Config config;
@@ -136,7 +132,10 @@ Engine::Engine(Platform platform) : state_(new EngineState(platform)) {}
 
 Engine::~Engine() = default;
 
-void Engine::setConfig(const Config& config) { state_->config = config; }
+void Engine::setConfig(const Config& config) {
+  state_->config = config;
+  state_->applyConfig();
+}
 
 const Config& Engine::config() const { return state_->config; }
 
@@ -170,7 +169,9 @@ void Engine::setItemZoomable(int32_t index, bool zoomable) {
   s.items[static_cast<size_t>(index)].zoomable = zoomable;
 }
 
-void Engine::pointer(PointerPhase, const PointerSample*, int32_t) {}
+void Engine::pointer(PointerPhase phase, const PointerSample* samples, int32_t count) {
+  state_->onPointer(phase, samples, samples != nullptr ? std::max(count, 0) : 0);
+}
 
 void Engine::childClaimed(bool) {}
 
@@ -186,9 +187,12 @@ void Engine::back(BackPhase, float, double) {}
 
 void Engine::wheel(float, float, float, float, bool, double) {}
 
-bool Engine::frame(double) {
-  state_->updateOutput();
-  return false;
+bool Engine::frame(double time) {
+  EngineState& s = *state_;
+  if (std::isfinite(time)) s.lastTime = time;
+  s.processTimers(s.lastTime);
+  s.updateOutput();
+  return s.needsFrame();
 }
 
 const Output& Engine::output() const { return state_->output; }
