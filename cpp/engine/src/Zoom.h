@@ -24,8 +24,8 @@ class Zoom {
   // The same photo under another number.
   void renumber(int32_t page) { page_ = page; }
 
-  // Starts a pinch with the content point under centroid pinned to the centroid. A pinch beside the content zooms it around its nearest point. Below fit it reports close progress when reportsClose is set.
-  void beginPinch(Vec2 centroid, float distance, bool reportsClose);
+  // Starts a pinch with the content point under centroid pinned to the centroid. A pinch beside the content zooms it around its nearest point. closes says whether it can close the viewer.
+  void beginPinch(Vec2 centroid, float distance, bool closes);
   void pinchTo(Vec2 centroid, float distance, double time);
   // Scale change per second over the last moments of the pinch.
   double rawScaleVelocity(double time) const;
@@ -66,7 +66,6 @@ class Zoom {
   float targetScale() const;
   Vec2 translate() const { return Vec2{static_cast<float>(tx_), static_cast<float>(ty_)}; }
   double rawScale() const { return raw_; }
-  bool pinching() const { return pinching_; }
   bool atFit() const;
   // Whether the photo is zoomed once its animations end.
   bool staysZoomed() const;
@@ -76,7 +75,7 @@ class Zoom {
   // Whether the photo is below fit, over the maximum or past an edge.
   bool outOfBounds() const;
   float maxScale() const { return info_.maxScale; }
-  // Close progress from 0 to 1 while the scale is below fit.
+  // Close progress from 0 to 1 while the scale is below fit. It follows the scale, whatever moves that.
   float closeProgress() const;
 
  private:
@@ -96,6 +95,8 @@ class Zoom {
   bool nearFit() const;
   double shownScale(double raw) const;
   double rawFromShown(double shown) const;
+  // How far the scale is below fit, as a share of the way to where a pinch closes.
+  double closeDepth() const;
   void bounds(double scale, double& loX, double& hiX, double& loY, double& hiY) const;
   double shownAxis(double raw, double lo, double hi, double dimension) const;
   double rawAxis(double shown, double lo, double hi, double dimension) const;
@@ -123,7 +124,9 @@ class Zoom {
   double ty_ = 0;
 
   bool pinching_ = false;
-  bool reportsClose_ = true;
+  bool closes_ = false;
+  // The most closeProgress() can be. Only a pinch that can close the viewer raises it.
+  double closeLimit_ = 0;
   double pinchStartRaw_ = 1;
   double pinchStartDistance_ = 1;
   double pinchX_ = 0;
@@ -146,8 +149,6 @@ class Zoom {
   Motion scaleSpring_;
   Motion xSpring_;
   Motion ySpring_;
-  double settleProgress0_ = 0;
-  double settleScale0_ = 1;
 };
 
 }  // namespace imagepreview

@@ -89,8 +89,6 @@ void Zoom::resetToFit() {
   pinching_ = false;
   panning_ = false;
   stop();
-  settleProgress0_ = 0;
-  settleScale0_ = 1;
 }
 
 double Zoom::shownScale(double raw) const {
@@ -136,10 +134,10 @@ double Zoom::rawAxis(double shown, double lo, double hi, double dimension) const
   return shown;
 }
 
-void Zoom::beginPinch(Vec2 centroid, float distance, bool reportsClose) {
+void Zoom::beginPinch(Vec2 centroid, float distance, bool closes) {
   stop();
   pinching_ = true;
-  reportsClose_ = reportsClose;
+  closes_ = closes;
   panning_ = false;
   pinchStartRaw_ = rawFromShown(scale_);
   raw_ = pinchStartRaw_;
@@ -156,8 +154,12 @@ void Zoom::beginPinch(Vec2 centroid, float distance, bool reportsClose) {
 
 void Zoom::pinchTo(Vec2 centroid, float distance, double time) {
   if (!pinching_) return;
+  const double depth = closeDepth();
+  const double progress = std::min(closeLimit_, depth);
   raw_ = std::max(1e-3, pinchStartRaw_ * std::max(1.0f, distance) / pinchStartDistance_);
   scale_ = shownScale(raw_);
+  // A pinch that starts on a photo below fit that did not fade catches up as the fingers move.
+  closeLimit_ = closes_ ? progress + std::abs(closeDepth() - depth) : progress;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
   const double reachX = rubberBandReach(viewport_.width);
@@ -283,8 +285,6 @@ void Zoom::startAxis(Motion& m, double value, double velocity, double lo, double
 }
 
 void Zoom::settle(Vec2 focus, double scaleVelocity, double time) {
-  settleProgress0_ = closeProgress();
-  settleScale0_ = scale_;
   pinching_ = false;
   panning_ = false;
   double target = std::clamp(scale_, 1.0, std::max(1.0, static_cast<double>(info_.maxScale)));
@@ -319,8 +319,6 @@ void Zoom::animateTo(float scale, Vec2 focus, double time) {
   stop();
   pinching_ = false;
   panning_ = false;
-  settleProgress0_ = 0;
-  settleScale0_ = scale_;
   const double px = (focus.x - tx_) / scale_;
   const double py = (focus.y - ty_) / scale_;
   const Vec2 t = clampedTranslation(Vec2{static_cast<float>(focus.x - px * scale), static_cast<float>(focus.y - py * scale)},
@@ -445,14 +443,11 @@ bool Zoom::springing() const {
   return scaleSpring_.mode == Mode::Spring || xSpring_.mode == Mode::Spring || ySpring_.mode == Mode::Spring;
 }
 
-float Zoom::closeProgress() const {
+double Zoom::closeDepth() const {
   const double span = 1 - closeScale_;
-  if (span <= 0) return 0;
-  if ((pinching_ || panning_) && reportsClose_ && raw_ < 1) return static_cast<float>(std::clamp((1 - raw_) / span, 0.0, 1.0));
-  if (animating() && scale_ < 1 && settleScale0_ < 1) {
-    return static_cast<float>(settleProgress0_ * std::clamp((1 - scale_) / (1 - settleScale0_), 0.0, 1.0));
-  }
-  return 0;
+  return span > 0 ? std::clamp((1 - rawFromShown(scale_)) / span, 0.0, 1.0) : 0;
 }
+
+float Zoom::closeProgress() const { return static_cast<float>(std::min(closeLimit_, closeDepth())); }
 
 }  // namespace imagepreview

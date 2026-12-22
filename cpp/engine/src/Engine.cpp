@@ -20,6 +20,8 @@ constexpr float kPlainOpenScale = 0.95f;
 constexpr float kBackBackdropFade = 0.5f;
 // Above this scale the page counts as zoomed and the chrome hides.
 constexpr float kZoomedScale = 1.01f;
+// Above this close progress a pinch hides the chrome too. Rounding alone makes far less.
+constexpr float kPinchedProgress = 0.004f;
 // Zoom in and zoom out commands multiply or divide the scale by this step.
 constexpr float kZoomStep = 1.5f;
 // A finger or a command ends the open flight when this share of its way is left.
@@ -487,7 +489,12 @@ void EngineState::stepDismiss(double time) {
 
 void EngineState::syncChrome(double time) {
   if (closing) return;
-  chrome.setZoomed(zoom.page() == currentIndex() && zoom.scale() > kZoomedScale, time);
+  const bool pinching = gesture == Gesture::Pinching;
+  const bool zoomed = zoom.page() == currentIndex() && zoom.scale() > kZoomedScale;
+  const bool pinched = pinching && zoom.closeProgress() > kPinchedProgress;
+  // Two fingers only ever hide the chrome. Whether it comes back is decided when one lifts.
+  if (zoomed || !pinching) chrome.setZoomed(zoomed, time);
+  if (pinched || !pinching) chrome.setPinched(pinched, time);
 }
 
 void EngineState::stepZoom(double time) {
@@ -545,7 +552,10 @@ Pose EngineState::gesturePose() const {
   const int32_t i = currentIndex();
   const PageTransform t = gestureTransform(i);
   const Rect fit = fitFor(i).fit;
-  const float backdrop = dismiss.backdrop() * (1 - kBackBackdropFade * backProgress);
+  // A pinch below fit takes as much of the backdrop as a close drag with the same progress.
+  const float pinched = zoom.closeProgress() * dismiss.commitDistance();
+  const float backdrop =
+      dismiss.backdrop(dismiss.distance()) * dismiss.backdrop(pinched) * (1 - kBackBackdropFade * backProgress);
   return Pose{t.scale, t.translateX, t.translateY, Rect{0, 0, fit.width, fit.height}, 0, backdrop, dismiss.chrome(), 1};
 }
 

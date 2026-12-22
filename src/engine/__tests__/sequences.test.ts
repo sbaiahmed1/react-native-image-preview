@@ -5,7 +5,13 @@ import {
   type Point,
   type TestEngine,
 } from './harness';
-import { BackPhase, Command, EventType, TransitionPhase } from '../types';
+import {
+  BackPhase,
+  Claim,
+  Command,
+  EventType,
+  TransitionPhase,
+} from '../types';
 
 // Jest looks globals up slowly, and this file reads them millions of times.
 const { abs, floor, hypot, max, min } = Math;
@@ -43,7 +49,17 @@ function photosOnScreen(t: TestEngine, rtl: boolean): Map<number, Edges> {
   return photos;
 }
 
-/** Runs one random sequence and returns every photo that moved on its own. */
+/** What fades while the viewer closes, and how far the closing is. */
+function fades(t: TestEngine) {
+  const { backdropOpacity, chromeVisibility, dismissProgress } = t.out();
+  return {
+    backdrop: backdropOpacity,
+    chrome: chromeVisibility,
+    progress: dismissProgress,
+  };
+}
+
+/** Runs one random sequence and returns everything that moved or faded on its own. */
 function play(seed: number, rtl: boolean): string[] {
   const r = random(seed);
   const jumps: string[] = [];
@@ -57,11 +73,27 @@ function play(seed: number, rtl: boolean): string[] {
     t.frame();
     const opening = t.out().transitionPhase === TransitionPhase.Opening;
     const before = photosOnScreen(t, rtl);
+    const shown = fades(t);
+    const claimed = t.out().claim === Claim.Claimed;
     const renumbered = run() ?? 0;
     const after = photosOnScreen(t, rtl);
     const landed =
       opening && t.out().transitionPhase !== TransitionPhase.Opening;
     if (landed) return;
+    const starts = !claimed && t.out().claim === Claim.Claimed;
+    if (name !== 'move' || starts) {
+      const now = fades(t);
+      // The chrome is gone after 50 points of a close drag.
+      const limit = starts ? 0.001 : allowed / 50;
+      for (const fade of ['backdrop', 'chrome', 'progress'] as const) {
+        const by = abs(now[fade] - shown[fade]);
+        // A finger that lands ends the last points of a way back, which is little of the backdrop.
+        const most = fade === 'backdrop' && name === 'down' ? 0.06 : limit;
+        if (by > most) {
+          jumps.push(`seed ${seed}: the ${fade} jumped by ${by} on ${name}`);
+        }
+      }
+    }
     for (const [index, a] of before) {
       const b = after.get(index + renumbered);
       // Fingers may zoom or shrink a photo, and then its edges move further than they do.
@@ -224,7 +256,7 @@ describe('random gesture sequences', () => {
   it.each([
     ['left to right', false],
     ['right to left', true],
-  ])('never move a photo on their own, %s', (_, rtl) => {
+  ])('never move or fade a photo on their own, %s', (_, rtl) => {
     const jumps: string[] = [];
     for (let seed = 1; seed <= 400; seed++) {
       jumps.push(...play(seed, rtl));

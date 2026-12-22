@@ -73,6 +73,194 @@ describe('pinch', () => {
     expect(t.out().dismissProgress).toBeCloseTo(0.5, 1);
   });
 
+  it('fades the backdrop and hides the chrome while a pinch takes the photo below fit', () => {
+    const t = makeEngine();
+    t.pinch([195, 422], 200, 170, 200, { release: false });
+    expect(t.out().dismissProgress).toBeCloseTo(0.6, 2);
+    expect(t.out().backdropOpacity).toBeCloseTo(1 - 0.6 / 1.5, 2);
+    t.advance(50);
+    expect(t.out().chromeVisibility).toBe(0);
+    t.release();
+    t.settle();
+    expect(t.out()).toMatchObject({ backdropOpacity: 1, chromeVisibility: 1 });
+  });
+
+  it('keeps the backdrop where a pinch left it when that pinch closes', () => {
+    const t = makeEngine();
+    t.pinch([195, 422], 200, 120, 200);
+    const before = t.out().backdropOpacity;
+    expect(before).toBeCloseTo(1 - 1 / 1.5, 2);
+    t.advance(8);
+    expect(Math.abs(t.out().backdropOpacity - before)).toBeLessThan(0.1);
+  });
+
+  it('never lets the close progress jump when a pinch below fit is released and caught', () => {
+    const t = makeEngine();
+    t.pinch([195, 422], 200, 170, 200, { release: false });
+    const held = t.out().dismissProgress;
+    t.release();
+    expect(t.out().dismissProgress).toBeCloseTo(held, 2);
+    t.advance(60);
+    const before = t.out();
+    t.down(1, [195, 422]);
+    expect(t.out().dismissProgress).toBeCloseTo(before.dismissProgress, 2);
+    expect(t.out().backdropOpacity).toBeCloseTo(before.backdropOpacity, 2);
+    t.advance(50);
+    expect(t.out().dismissProgress).toBeCloseTo(before.dismissProgress, 2);
+    t.release();
+    t.settle();
+    expect(t.out()).toMatchObject({ dismissProgress: 0, backdropOpacity: 1 });
+  });
+
+  it('takes the close progress back step by step as the photo grows back to fit', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 170, 200);
+    let last = t.out().dismissProgress;
+    while (t.frame()) {
+      const step = last - t.out().dismissProgress;
+      expect(step).toBeGreaterThanOrEqual(0);
+      expect(step).toBeLessThan(0.05);
+      last = t.out().dismissProgress;
+      t.now += 1000 / 120;
+    }
+    expect(t.out().dismissProgress).toBe(0);
+  });
+
+  /** How close the viewer is to closing, and what is left of the backdrop and the chrome. */
+  const fades = (t: TestEngine) => {
+    const { dismissProgress, backdropOpacity, chromeVisibility } = t.out();
+    return [dismissProgress, backdropOpacity, chromeVisibility];
+  };
+  const OPEN = [0, 1, 1];
+
+  const expectSameFades = (t: TestEngine, before: number[]) =>
+    fades(t).forEach((value, i) => expect(value).toBeCloseTo(before[i]!, 3));
+
+  it('does not fade when a pinch cannot close the viewer', () => {
+    const t = makeEngine({ config: { pinchToCloseEnabled: 0 } });
+    t.pinch(C, 200, 120, 200, { release: false });
+    expect(t.page().scale).toBeLessThan(0.9);
+    expect(fades(t)).toEqual(OPEN);
+    t.release();
+    t.advance(50);
+    expect(t.page().scale).toBeLessThan(0.99);
+    expect(fades(t)).toEqual(OPEN);
+    t.settle();
+    expect(t.page().scale).toBe(1);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+  });
+
+  it('fades with the fingers under Reduce Motion too', () => {
+    const t = makeEngine();
+    t.engine.setReduceMotion(true);
+    t.pinch(C, 200, 190, 200, { release: false });
+    expect(t.out().backdropOpacity).toBeCloseTo(1 - 0.2 / 1.5, 3);
+  });
+
+  it('fades on top of a close drag that still springs back', () => {
+    const pinched = (pinchToCloseEnabled: number) => {
+      const t = makeEngine({ config: { pinchToCloseEnabled } });
+      t.drag([195, 300], [195, 450], 300, { holdMs: 100 });
+      t.advance(140);
+      t.pinch(C, 200, 194, 40, { release: false });
+      return t.out();
+    };
+    // A pinch that cannot close leaves the fade of the drag alone.
+    const drag = pinched(0);
+    const both = pinched(1);
+    const p = both.dismissProgress;
+    expect(drag.dismissProgress).toBeGreaterThan(0.05);
+    expect(p).toBeGreaterThan(drag.dismissProgress);
+    expect(both.backdropOpacity).toBeCloseTo(
+      drag.backdropOpacity * (1 - p / 1.5),
+      4
+    );
+  });
+
+  const command = (which: Command) => (t: TestEngine) =>
+    t.engine.command(which, 0, t.now / 1000);
+
+  it.each<[string, (t: TestEngine) => void]>([
+    [
+      'a finger taps',
+      (t) => {
+        t.down(1, C);
+        t.up(1, C);
+      },
+    ],
+    ['a command zooms in', command(Command.ZoomIn)],
+    ['a command resets the zoom', command(Command.ResetZoom)],
+    ['a command turns the page', command(Command.Next)],
+    ['a command closes the viewer', command(Command.Close)],
+  ])('does not jump when %s on the way back to fit', (_, run) => {
+    const t = makeEngine();
+    t.pinch(C, 200, 170, 200);
+    t.advance(60);
+    const before = fades(t);
+    expect(before[0]).toBeGreaterThan(0.1);
+    run(t);
+    expectSameFades(t, before);
+  });
+
+  it('ends the fade without a visible step when a finger lands near its end', () => {
+    const steps: number[] = [];
+    for (let ms = 0; ms <= 400; ms += 5) {
+      const t = makeEngine();
+      t.pinch(C, 200, 170, 200);
+      t.advance(ms);
+      const before = t.out().backdropOpacity;
+      t.down(1, C);
+      steps.push(t.out().backdropOpacity - before);
+    }
+    expect(Math.max(...steps)).toBeGreaterThan(0);
+    expect(Math.max(...steps)).toBeLessThan(0.05);
+  });
+
+  it('does not fade while one finger zooms below fit, nor jump when a pinch goes on from there', () => {
+    const t = makeEngine();
+    t.tap(C);
+    t.advance(60);
+    t.drag(C, [195, 387], 200, { release: false });
+    expect(t.page().scale).toBeLessThan(0.9);
+    expect(fades(t)).toEqual(OPEN);
+    t.release();
+    t.advance(20);
+    t.pinch(C, 200, 199, 20, { release: false });
+    expect(t.page().scale).toBeLessThan(0.95);
+    expect(t.out().dismissProgress).toBeLessThan(0.05);
+    t.move([
+      [1, [100, 422]],
+      [2, [290, 422]],
+    ]);
+    expect(t.out().dismissProgress).toBeGreaterThan(0.1);
+  });
+
+  it('waits with the next photo until the fade of the one that leaves is over', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 170, 200);
+    t.engine.command(Command.Next, 0, t.now / 1000);
+    t.advance(120);
+    const start = fades(t);
+    expect(start[1]).toBeLessThan(0.95);
+    t.down(1, [150, 422]);
+    t.down(2, [240, 422]);
+    t.move([
+      [1, [130, 422]],
+      [2, [260, 422]],
+    ]);
+    expectSameFades(t, start);
+    t.advance(400);
+    t.move([
+      [1, [120, 422]],
+      [2, [270, 422]],
+    ]);
+    t.move([
+      [1, [70, 422]],
+      [2, [320, 422]],
+    ]);
+    expect(t.page(1).scale).toBeCloseTo(250 / 150, 2);
+  });
+
   it('hands a pinch to the remaining finger without a jump', () => {
     const t = makeEngine();
     t.pinch(C, 100, 200, 300, { release: false });

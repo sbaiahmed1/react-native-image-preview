@@ -4,7 +4,7 @@
 
 namespace imagepreview {
 
-// Base visibility of the controls: hidden by the user with a tap or by zooming above fit, animated linearly.
+// Base visibility of the controls: hidden by the user with a tap, by zooming above fit or by a pinch below it, animated linearly.
 class Chrome {
  public:
   void configure(const Config& config);
@@ -13,6 +13,8 @@ class Chrome {
   void toggle(double time);
   // Zooming above fit hides the chrome, coming back to fit shows it again unless the user hid it.
   void setZoomed(bool zoomed, double time);
+  // A pinch below fit hides the chrome whatever a tap decided, which counts again after it.
+  void setPinched(bool pinched, double time);
   // Advances to time and returns true when the animation ends during this step.
   bool step(double time);
 
@@ -21,12 +23,13 @@ class Chrome {
 
  private:
   void retarget(double time);
-  double target() const { return userHidden_ || zoomHidden_ ? 0 : 1; }
+  double target() const { return userHidden_ || zoomHidden_ || pinched_ ? 0 : 1; }
 
   double duration_ = 0.2;
   bool userHidden_ = false;
   bool zoomHidden_ = false;
   bool zoomed_ = false;
+  bool pinched_ = false;
   double value_ = 1;
   double from_ = 1;
   double to_ = 1;

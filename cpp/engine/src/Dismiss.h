@@ -37,7 +37,8 @@ class Dismiss {
   float commitDistance() const;
   float progress() const;
   float shrink() const;
-  float backdrop() const;
+  // What a drag of that many points leaves of the backdrop, from 1 to 0.
+  float backdrop(float points) const;
   float chrome() const;
   bool active() const { return dragging_ || springing_ || frozen_ || flying_ || offset_.x != 0 || offset_.y != 0; }
   bool dragging() const { return dragging_; }

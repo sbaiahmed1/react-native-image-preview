@@ -11,6 +11,7 @@ void Chrome::reset() {
   userHidden_ = false;
   zoomHidden_ = false;
   zoomed_ = false;
+  pinched_ = false;
   value_ = 1;
   from_ = 1;
   to_ = 1;
@@ -31,6 +32,11 @@ void Chrome::setZoomed(bool zoomed, double time) {
   if (zoomed == zoomed_) return;
   zoomed_ = zoomed;
   zoomHidden_ = zoomed;
+  retarget(time);
+}
+
+void Chrome::setPinched(bool pinched, double time) {
+  pinched_ = pinched;
   retarget(time);
 }
 

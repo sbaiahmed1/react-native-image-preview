@@ -39,10 +39,10 @@ float Dismiss::progress() const {
 
 float Dismiss::shrink() const { return static_cast<float>(1 - shrinkAmount_ * progress()); }
 
-float Dismiss::backdrop() const {
+float Dismiss::backdrop(float points) const {
   const double span = commitDistance() * backdropFactor_;
   if (span <= 0) return 1;
-  return static_cast<float>(1 - std::min(1.0, distance() / span));
+  return static_cast<float>(1 - std::min(1.0, points / span));
 }
 
 float Dismiss::chrome() const {

@@ -1,5 +1,5 @@
-import { makeEngine, type TestEngine } from './harness';
-import { Command, EventType } from '../types';
+import { makeEngine, type Point, type TestEngine } from './harness';
+import { Claim, Command, EventType } from '../types';
 
 describe('chrome', () => {
   it('toggles on a single tap', () => {
@@ -97,5 +97,166 @@ describe('chrome', () => {
     expect(t.out().needsFrame).toBe(true);
     t.settle();
     expect(t.out().chromeVisibility).toBe(1);
+  });
+});
+
+describe('the chrome under two fingers', () => {
+  const C: Point = [195, 422];
+
+  const chrome = (t: TestEngine) => t.out().chromeVisibility;
+
+  /** Takes the two fingers through distances, 8 ms and at most 2 points per move, and returns what the chrome showed. */
+  const through = (t: TestEngine, distances: number[]): number[] => {
+    const seen = [chrome(t)];
+    distances.slice(1).forEach((to, i) => {
+      const from = distances[i]!;
+      const steps = Math.ceil(Math.abs(to - from) / 2);
+      for (let k = 1; k <= steps; k++) {
+        const d = from + ((to - from) * k) / steps;
+        t.now += 8;
+        t.move([
+          [1, [195 - d / 2, 422]],
+          [2, [195 + d / 2, 422]],
+        ]);
+        seen.push(chrome(t));
+      }
+    });
+    return seen;
+  };
+
+  // The photo is at fit when the fingers are 200 points apart.
+  it.each<[string, number[]]>([
+    ['goes from below fit to zoomed', [170, 300]],
+    ['wobbles around fit', [190, 210, 190, 210, 190, 210]],
+    ['zooms in and goes back below fit', [230, 170]],
+  ])('never comes back while a pinch %s', (_, distances) => {
+    const t = makeEngine();
+    t.pinch(C, 200, distances[0]!, 80, { release: false });
+    const seen = through(t, distances);
+    expect(seen[0]).toBeLessThan(1);
+    seen.slice(1).forEach((v, i) => expect(v).toBeLessThanOrEqual(seen[i]!));
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('comes back when the fingers lift at fit, not before', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 170, 200, { release: false });
+    through(t, [170, 200]);
+    t.advance(300);
+    expect(t.page().scale).toBeCloseTo(1, 5);
+    expect(chrome(t)).toBe(0);
+    t.release();
+    t.advance(100);
+    expect(chrome(t)).toBeCloseTo(0.5, 1);
+    t.advance(110);
+    expect(chrome(t)).toBe(1);
+  });
+
+  it('comes back in its own time while the photo springs back to fit', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 170, 300);
+    expect(chrome(t)).toBe(0);
+    t.advance(100);
+    expect(t.page().scale).toBeLessThan(0.99);
+    expect(chrome(t)).toBeCloseTo(0.5, 1);
+    t.advance(110);
+    expect(chrome(t)).toBe(1);
+  });
+
+  it('stays hidden when the fingers lift on a zoomed photo', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 170, 200, { release: false });
+    through(t, [170, 300]);
+    t.release();
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(1.5, 1);
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('stays hidden after a pinch below fit when a tap hid it before', () => {
+    const t = makeEngine();
+    t.tap(C);
+    t.advance(500);
+    t.pinch(C, 200, 170, 200);
+    t.settle();
+    expect(chrome(t)).toBe(0);
+    t.tap(C);
+    t.advance(500);
+    expect(chrome(t)).toBe(1);
+  });
+
+  const broughtBackWhileZoomed = () => {
+    const t = makeEngine();
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    t.tap(C);
+    t.advance(500);
+    expect(t.page().scale).toBeCloseTo(2, 1);
+    expect(chrome(t)).toBe(1);
+    return t;
+  };
+
+  it('stays up above fit when a tap brought it back while zoomed', () => {
+    const t = broughtBackWhileZoomed();
+    t.pinch(C, 300, 200, 300, { release: false });
+    t.advance(300);
+    expect(t.page().scale).toBeCloseTo(4 / 3, 2);
+    expect(chrome(t)).toBe(1);
+  });
+
+  it('hides below fit whatever a tap decided, until a finger lifts', () => {
+    const t = broughtBackWhileZoomed();
+    t.pinch(C, 300, 135, 400, { release: false });
+    t.advance(300);
+    expect(t.page().scale).toBeLessThan(0.97);
+    expect(chrome(t)).toBe(0);
+    t.up(2, [262.5, 422]);
+    t.advance(100);
+    expect(chrome(t)).toBeCloseTo(0.5, 1);
+    t.advance(110);
+    expect(chrome(t)).toBe(1);
+    t.release();
+    t.settle();
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    expect(chrome(t)).toBe(1);
+  });
+
+  it('is back on a photo that stays zoomed when a tap had brought it there', () => {
+    const t = broughtBackWhileZoomed();
+    t.pinch(C, 300, 135, 400, { release: false });
+    through(t, [135, 240]);
+    expect(chrome(t)).toBe(0);
+    t.release();
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(1.6, 1);
+    expect(chrome(t)).toBe(1);
+  });
+
+  it('is gone when a slow pinch closes the viewer, also after a tap brought it back', () => {
+    const t = broughtBackWhileZoomed();
+    t.pinch(C, 300, 100, 1200);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(1);
+    expect(t.out().backdropOpacity).toBeCloseTo(1 / 3, 2);
+    expect(chrome(t)).toBe(0);
+    while (t.frame()) {
+      expect(chrome(t)).toBe(0);
+      t.now += 8;
+    }
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
+  it('stays up while two fingers rest on a photo at fit over a moving strip', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([350, 422], [150, 422], 120);
+    t.advance(50);
+    t.down(1, [156, 400]);
+    t.down(2, [266, 440]);
+    t.move([
+      [1, [168, 400]],
+      [2, [278, 440]],
+    ]);
+    expect(t.out().claim).toBe(Claim.Claimed);
+    t.advance(600);
+    expect(chrome(t)).toBe(1);
   });
 });

@@ -142,9 +142,9 @@ bool EngineState::canZoom() const {
 bool EngineState::canPinch() const {
   if (!zoomableItem() || pager.dragging() || dismiss.dragging()) return false;
   if (zoom.page() == currentIndex()) return true;
-  // The photo that comes in has to be under the fingers, and the one that leaves back from its close drag.
+  // The photo that comes in has to be under the fingers, and the one that leaves back from its close drag or pinch.
   const float x = midpoint(pointers.position(pointers.idAt(0)), pointers.position(pointers.idAt(1))).x - pager.pushed();
-  return x >= 0 && x <= viewport.width && !dismiss.active();
+  return x >= 0 && x <= viewport.width && !dismiss.active() && zoom.closeProgress() == 0;
 }
 
 Vec2 EngineState::toPhoto(Vec2 p) const {
@@ -248,7 +248,7 @@ void EngineState::startPinch() {
   reportIndex();
   const Vec2 pa = toPhoto(pointers.position(a));
   const Vec2 pb = toPhoto(pointers.position(b));
-  zoom.beginPinch(midpoint(pa, pb), distance(pa, pb), true);
+  zoom.beginPinch(midpoint(pa, pb), distance(pa, pb), config.pinchToCloseEnabled);
   zoomCaught = false;
   gesture = Gesture::Pinching;
   movePinch(touchTime);
