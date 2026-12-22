@@ -4,7 +4,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   type AnimatedRef,
   interpolateColor,
-  useAnimatedProps,
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
   useSharedValue,
@@ -66,6 +67,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const [imageIndex, setImageIndex] = useState(0);
+  const [isZoomed, setIsZoomed] = useState(false);
 
   // Refs
   const indicatorsRef = useAnimatedRef<FlatList<string | number>>();
@@ -103,14 +105,15 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
     };
   });
 
-  const animatedProps = useAnimatedProps(() => {
-    return {
-      scrollEnabled: scale.value <= 1,
-      // Add these properties to improve scroll behavior
-      simultaneousHandlers: scale.value <= 1 ? true : false,
-      waitFor: scale.value <= 1 ? undefined : null,
-    };
-  });
+  // Paging stops while an image is zoomed. Animated FlatList props crash on web.
+  useAnimatedReaction(
+    () => scale.value > 1,
+    (zoomed, previous) => {
+      if (zoomed !== previous) {
+        runOnJS(setIsZoomed)(zoomed);
+      }
+    }
+  );
 
   // Methods
 
@@ -134,7 +137,7 @@ const PreviewModal: React.FC<PreviewModalProps> = ({
         <View style={styles.flexRowCenter}>
           <Animated.FlatList<number | string>
             ref={flatListRef}
-            animatedProps={animatedProps}
+            scrollEnabled={!isZoomed}
             data={images}
             maxToRenderPerBatch={1}
             initialNumToRender={1}
