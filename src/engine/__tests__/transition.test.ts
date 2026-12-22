@@ -177,6 +177,55 @@ describe('transitions', () => {
     expect(t.out().pagerPosition).toBeCloseTo(1 + 10 / 410, 5);
   });
 
+  it('forgets a move during the opening when the screen reports touches 480 times a second', () => {
+    const t = makeEngine({ index: 1 });
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(60);
+    t.down(1, [195, 422]);
+    t.now += 50;
+    t.move([[1, [195, 462]]]);
+    for (let i = 0; i < 240; i++) {
+      t.now += 1000 / 480;
+      t.move([[1, [195 + (i % 2) / 2, 462]]]);
+    }
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(1);
+    expect(t.out().claim).toBe(Claim.Undecided);
+    for (const x of [175, 155, 135]) {
+      t.now += 16;
+      t.move([[1, [x, 460]]]);
+    }
+    t.up(1, [135, 460]);
+    t.settle();
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    expect(t.out().currentIndex).toBe(2);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['it rested through the opening', (t) => t.advance(700)],
+    [
+      'a frame with a wrong time ended the opening',
+      (t) => {
+        t.engine.frame(1e6);
+        t.advance(100);
+      },
+    ],
+  ])('claims a slow finger after 10 points when %s', (_, open) => {
+    const t = makeEngine({ index: 1 });
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(100);
+    t.down(1, [195, 422]);
+    open(t);
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(1);
+    // 100 points per second.
+    let travel = 0;
+    while (t.out().claim === Claim.Undecided && travel < 100) {
+      travel += 1;
+      t.now += 10;
+      t.move([[1, [195 - travel, 422]]]);
+    }
+    expect(travel).toBe(11);
+  });
+
   it('turns the page back when a swipe runs into the open viewer and is flicked back', () => {
     const t = makeEngine({ index: 1 });
     t.engine.openFrom(THUMBNAIL, 0);

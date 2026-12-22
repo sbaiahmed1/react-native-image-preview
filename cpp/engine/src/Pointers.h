@@ -8,7 +8,8 @@ namespace imagepreview {
 class PointerTracker {
  public:
   static constexpr int32_t kMaxPointers = 2;
-  static constexpr int32_t kHistory = 32;
+  // Reaches back further than the velocity window at up to 780 touches a second.
+  static constexpr int32_t kHistory = 64;
 
   void configure(double velocityWindow, double velocityStaleTime);
 

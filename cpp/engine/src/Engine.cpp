@@ -398,6 +398,7 @@ void EngineState::advanceFrameClock(double time) {
     lastTime = time;
     taps.upTime = std::min(taps.upTime, time);
     taps.longPressAt = std::min(taps.longPressAt, time + config.longPressDuration);
+    if (taps.heldUntil < kForever) taps.heldUntil = std::min(taps.heldUntil, time);
   }
   advanceClock(time);
 }
