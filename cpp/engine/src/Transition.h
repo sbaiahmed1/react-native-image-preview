@@ -32,7 +32,7 @@ class Transition {
   void startTimed(TransitionPhase phase, const Pose& from, const Pose& to, double duration, double time);
   // Advances to time and returns true when it lands on its end pose.
   bool step(double time);
-  // Bends a running flight so it passes through now at its current progress and ends on to.
+  // Bends a running flight so it goes on from now and ends on to.
   void retarget(const Pose& now, const Pose& to);
   // Lands on the end pose at once.
   void finish();
@@ -43,6 +43,8 @@ class Transition {
   bool animating() const { return animating_; }
   TransitionPhase phase() const { return phase_; }
   float progress() const { return static_cast<float>(progress_); }
+  // Share of the way that is left to see, which a late bend of an opening makes longer than the progress says.
+  float left() const { return static_cast<float>((1 - progress_) * stretch_); }
   const Pose& pose() const { return pose_; }
   const Pose& end() const { return to_; }
 
@@ -59,6 +61,10 @@ class Transition {
   double v0_ = 0;
   double t0_ = 0;
   double progress_ = 0;
+  // Progress at which the photo set off from from_, points its whole way measures, and how much longer a bend made the rest.
+  double bentAt_ = 0;
+  double way_ = 0;
+  double stretch_ = 1;
   Pose from_{};
   Pose to_{};
   Pose pose_{};

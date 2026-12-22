@@ -22,6 +22,8 @@ constexpr float kBackBackdropFade = 0.5f;
 constexpr float kZoomedScale = 1.01f;
 // Zoom in and zoom out commands multiply or divide the scale by this step.
 constexpr float kZoomStep = 1.5f;
+// A finger or a command ends the open flight when this share of its way is left.
+constexpr float kLandOpenShare = 0.05f;
 // A frame this many seconds behind the clock means an input carried a wrong time.
 constexpr double kClockReset = 1;
 
@@ -138,7 +140,9 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
     updateOutput();
     return;
   }
-  if (inputLocked() || pointers.count() > 0) return;
+  if (pointers.count() > 0) return;
+  if (nearlyOpen()) landOpening();
+  if (inputLocked()) return;
   const Vec2 center{viewport.width / 2, viewport.height / 2};
   switch (command) {
     case Command::Next:
@@ -212,7 +216,8 @@ void EngineState::reshapeFlight(const Rect& before) {
   if (!transition.animating() || (before.width == after.width && before.height == after.height)) return;
   const Pose now = reshaped(transition.pose(), before, after);
   if (openingFlight()) {
-    transition.retarget(now, fitPose());
+    // Under Reduce Motion the photo only fades, so it takes its new size at once.
+    transition.retarget(reduceMotion ? fitPose() : now, fitPose());
   } else {
     transition.retarget(now, landsOnTarget ? triggerPose(closeTarget) : reshaped(transition.end(), before, after));
   }
@@ -328,6 +333,10 @@ void EngineState::advanceFrameClock(double time) {
 
 bool EngineState::openingFlight() const {
   return transition.owns() && transition.phase() == TransitionPhase::Opening;
+}
+
+bool EngineState::nearlyOpen() const {
+  return openingFlight() && !closing && transition.left() <= kLandOpenShare;
 }
 
 bool EngineState::inputLocked() const {

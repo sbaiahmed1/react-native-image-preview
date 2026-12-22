@@ -19,9 +19,6 @@ bool reachedLimit(double before, double after, double max) {
 
 // Motion with less than this many points left looks finished, so a touch ends it instead of catching it.
 constexpr float kLandOnTouch = 4;
-// A finger that arrives or moves this late in the open flight lands it at once.
-constexpr float kLandOpenProgress = 0.95f;
-
 // One-finger zoom drives the pinch math with a virtual finger distance around this base.
 constexpr float kOneFingerBase = 1000;
 
@@ -52,7 +49,7 @@ void EngineState::onPointer(PointerPhase phase, const PointerSample* samples, in
 
 void EngineState::onDown(const PointerSample& s) {
   if (closing) return;
-  if (openingFlight() && transition.progress() >= kLandOpenProgress) landOpening();
+  if (nearlyOpen()) landOpening();
   const bool first = pointers.count() == 0;
   if (!pointers.down(s)) {
     if (pointers.tracked(s.id)) onMove(&s, 1);
@@ -93,8 +90,7 @@ void EngineState::onDown(const PointerSample& s) {
 void EngineState::onMove(const PointerSample* samples, int32_t count) {
   for (int32_t i = 0; i < count; i++) pointers.move(samples[i]);
   const bool unclaimed = gesture == Gesture::Pending || gesture == Gesture::LongPressed;
-  const bool nearlyOpen = openingFlight() && transition.progress() >= kLandOpenProgress;
-  if (unclaimed && nearlyOpen && pointers.maxTravel() > config.touchSlop) landOpening();
+  if (unclaimed && nearlyOpen() && pointers.maxTravel() > config.touchSlop) landOpening();
   if (unclaimed && !openingFlight() && pointers.maxTravel() > config.touchSlop) {
     taps.longPressArmed = false;
     decideClaim();

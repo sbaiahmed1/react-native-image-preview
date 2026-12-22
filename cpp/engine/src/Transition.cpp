@@ -1,6 +1,7 @@
 #include "Transition.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "Physics.h"
 
@@ -8,10 +9,19 @@ namespace imagepreview {
 
 namespace {
 
-// A flight bent later than this lands on its new end at once.
-constexpr double kMinRemaining = 0.001;
+// What a bend leaves of the way is measured against a usual flight, at least this many points.
+constexpr double kUsualWay = 500;
 
 float lerp(float a, float b, double p) { return static_cast<float>(a + (b - a) * p); }
+
+// Points the farthest corner of the photo moves between two poses of an opening, which shows all of it in the end.
+double travel(const Pose& from, const Pose& to) {
+  const auto corner = [&](double x, double y) {
+    return std::hypot(from.translateX + x * from.scale - to.translateX - x * to.scale,
+                      from.translateY + y * from.scale - to.translateY - y * to.scale);
+  };
+  return std::max(corner(0, 0), corner(to.clip.width, to.clip.height));
+}
 
 }  // namespace
 
@@ -53,6 +63,9 @@ void Transition::startSpring(TransitionPhase phase, const Pose& from, const Pose
   t0_ = time;
   from_ = from;
   to_ = to;
+  bentAt_ = 0;
+  way_ = std::max(kUsualWay, travel(from, to));
+  stretch_ = 1;
   apply(0);
 }
 
@@ -64,16 +77,19 @@ void Transition::startTimed(TransitionPhase phase, const Pose& from, const Pose&
   t0_ = time;
   from_ = from;
   to_ = to;
+  bentAt_ = 0;
+  stretch_ = 1;
   apply(0);
 }
 
 void Transition::apply(double p) {
   progress_ = p;
-  pose_.scale = lerp(from_.scale, to_.scale, p);
-  pose_.translateX = lerp(from_.translateX, to_.translateX, p);
-  pose_.translateY = lerp(from_.translateY, to_.translateY, p);
-  pose_.clip = Rect{lerp(from_.clip.x, to_.clip.x, p), lerp(from_.clip.y, to_.clip.y, p),
-                    lerp(from_.clip.width, to_.clip.width, p), lerp(from_.clip.height, to_.clip.height, p)};
+  const double moved = bentAt_ < 1 ? (p - bentAt_) / (1 - bentAt_) : 1;
+  pose_.scale = lerp(from_.scale, to_.scale, moved);
+  pose_.translateX = lerp(from_.translateX, to_.translateX, moved);
+  pose_.translateY = lerp(from_.translateY, to_.translateY, moved);
+  pose_.clip = Rect{lerp(from_.clip.x, to_.clip.x, moved), lerp(from_.clip.y, to_.clip.y, moved),
+                    lerp(from_.clip.width, to_.clip.width, moved), lerp(from_.clip.height, to_.clip.height, moved)};
   pose_.cornerRadius = lerp(from_.cornerRadius, to_.cornerRadius, p);
   pose_.backdrop = lerp(from_.backdrop, to_.backdrop, p);
   pose_.opacity = lerp(from_.opacity, to_.opacity, p);
@@ -95,7 +111,7 @@ bool Transition::step(double time) {
     apply(t / duration_);
     return false;
   }
-  if (springAmplitude(-1, v0_, t, response_, 1) < kSettleUnit) {
+  if (springAmplitude(-1, v0_, t, response_, 1) * stretch_ < kSettleUnit) {
     animating_ = false;
     apply(1);
     return true;
@@ -106,14 +122,15 @@ bool Transition::step(double time) {
 
 void Transition::retarget(const Pose& now, const Pose& to) {
   if (!animating_) return;
-  const double left = std::max(kMinRemaining, 1 - progress_);
-  auto start = [left](float value, float end) { return static_cast<float>(end + (value - end) / left); };
-  from_.scale = start(now.scale, to.scale);
-  from_.translateX = start(now.translateX, to.translateX);
-  from_.translateY = start(now.translateY, to.translateY);
-  from_.clip = Rect{start(now.clip.x, to.clip.x), start(now.clip.y, to.clip.y), start(now.clip.width, to.clip.width),
-                    start(now.clip.height, to.clip.height)};
+  from_.scale = now.scale;
+  from_.translateX = now.translateX;
+  from_.translateY = now.translateY;
+  from_.clip = now.clip;
   to_ = to;
+  bentAt_ = progress_;
+  // A close ends on time, because the app is waiting under it.
+  const bool opens = phase_ == TransitionPhase::Opening && !timed_ && bentAt_ < 1;
+  if (opens) stretch_ = std::max(1.0, travel(now, to) / (way_ * (1 - bentAt_)));
   apply(progress_);
 }
 

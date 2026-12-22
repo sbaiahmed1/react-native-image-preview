@@ -110,6 +110,8 @@ struct EngineState {
   Pose triggerPose(const TriggerRect& trigger) const;
   bool inputLocked() const;
   bool openingFlight() const;
+  // Whether so little of the open flight is left that a finger or a command ends it.
+  bool nearlyOpen() const;
   double advanceClock(double time);
   void advanceFrameClock(double time);
   void setZoomPage(int32_t i);

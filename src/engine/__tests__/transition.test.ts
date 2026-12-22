@@ -186,6 +186,19 @@ describe('transitions', () => {
     expect(t.page().scale).toBe(1);
   });
 
+  it('sends no Opened after CloseRequested when another command follows', () => {
+    const t = makeEngine();
+    t.engine.openFrom(trigger, 0);
+    t.advance(300);
+    t.engine.command(Command.Close, 0, t.now / 1000);
+    t.engine.command(Command.Next, 0, t.now / 1000);
+    t.settle();
+    expect(t.events.map((e) => e.type)).toEqual([
+      EventType.CloseRequested,
+      EventType.Closed,
+    ]);
+  });
+
   it('sends no Opened after CloseRequested when the size changes', () => {
     const t = makeEngine();
     t.engine.openFrom(trigger, 0);
@@ -385,6 +398,85 @@ describe('transitions', () => {
     const p = t.page();
     expect(p.translateX + (fit.width * p.scale) / 2).toBeCloseTo(80, 0);
     expect(fit.width * p.scale).toBeCloseTo(120, 0);
+  });
+
+  it('does not animate a size that arrives during a Reduce Motion fade', () => {
+    const t = makeEngine();
+    t.engine.setReduceMotion(true);
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(100);
+    const { contentOpacity } = t.out();
+    t.engine.setItemSize(0, 3000, 4000);
+    expect(t.page().scale).toBe(1);
+    expect(t.page().translateY).toBeCloseTo(162, 3);
+    expect(t.out().contentOpacity).toBeCloseTo(contentOpacity, 5);
+    t.advance(50);
+    expect(t.page().scale).toBe(1);
+  });
+
+  it.each([400, 490, 530, 545])(
+    'grows a photo smoothly when its size changes %i ms into the open flight',
+    (ms) => {
+      const t = makeEngine();
+      t.engine.openFrom(THUMBNAIL, 0);
+      t.advance(ms);
+      expect(t.out().transitionPhase).toBe(TransitionPhase.Opening);
+      const before = t.page().scale;
+      t.engine.setItemSize(0, 3000, 4000);
+      const scales = [t.page().scale];
+      expect(scales[0]).toBeCloseTo(before * 0.5625, 2);
+      while (t.frame()) {
+        t.now += 1000 / 120;
+        scales.push(t.page().scale);
+      }
+      const steps = scales.slice(1).map((s, i) => Math.abs(s - scales[i]!));
+      expect(Math.max(...steps)).toBeLessThan(0.08);
+      expect(t.page().scale).toBe(1);
+    }
+  );
+
+  it('does not snap a photo that still grows into its size when a finger lands', () => {
+    const t = makeEngine();
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(490);
+    t.engine.setItemSize(0, 3000, 4000);
+    t.advance(50);
+    const before = t.page().scale;
+    expect(before).toBeLessThan(0.9);
+    t.down(1, [195, 422]);
+    expect(t.page().scale).toBeCloseTo(before, 3);
+    t.up(1, [195, 422]);
+    t.settle();
+    expect(t.page().scale).toBe(1);
+  });
+
+  it('opens on time when a late size changes nothing on screen', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(490);
+    t.engine.setItemSize(0, 390, 844);
+    t.advance(100);
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(1);
+  });
+
+  it('opens on time when a late size moves the photo by a point', () => {
+    const t = makeEngine();
+    t.engine.openWithoutTrigger(0);
+    t.advance(500);
+    t.engine.setItemSize(0, 4000, 3020);
+    t.advance(120);
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(1);
+  });
+
+  it('closes on time when a size arrives as the close ends', () => {
+    const t = makeEngine();
+    t.engine.command(Command.Close, 0, 0);
+    t.engine.setCloseTarget(THUMBNAIL);
+    t.advance(540);
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(0);
+    t.engine.setItemSize(0, 3000, 4000);
+    t.advance(60);
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
   });
 
   it('shows a back gesture that starts during the open flight without a jump', () => {

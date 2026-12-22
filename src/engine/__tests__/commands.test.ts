@@ -1,4 +1,4 @@
-import { makeEngine } from './harness';
+import { makeEngine, THUMBNAIL } from './harness';
 import { Command, EventType, CloseReason } from '../types';
 
 describe('commands and wheel', () => {
@@ -78,6 +78,17 @@ describe('commands and wheel', () => {
     t.engine.command(Command.GoTo, 70000, 0);
     t.settle();
     expect(t.out().currentIndex).toBe(70000);
+  });
+
+  it('answers a command as soon as the photo looks open', () => {
+    const t = makeEngine();
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(300);
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(0);
+    t.engine.command(Command.Next, 0, now(t));
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(1);
+    t.settle();
+    expect(t.out().currentIndex).toBe(1);
   });
 
   it('says which page a jump landed on', () => {
