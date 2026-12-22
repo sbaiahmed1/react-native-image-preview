@@ -136,12 +136,12 @@ void EngineState::decideClaim() {
     return;
   }
   const int32_t id = pointers.idAt(0);
-  if (dismiss.active()) {
-    startDismiss(id);
-    return;
-  }
   if (!pagerAtRest()) {
     startPaging(id);
+    return;
+  }
+  if (dismiss.active()) {
+    startDismiss(id);
     return;
   }
   if (!zoom.atFit() && zoom.page() == currentIndex()) {
@@ -173,6 +173,7 @@ void EngineState::startDismiss(int32_t id) {
   gesture = Gesture::Dismissing;
   driverId = id;
   anchor = pointers.downPosition(id);
+  dismissPage = currentIndex();
   dismiss.begin();
   moveDismiss();
 }
@@ -304,8 +305,8 @@ void EngineState::requestClose(CloseReason reason, Vec2 velocity) {
   gesture = Gesture::Locked;
   taps.pending = false;
   taps.secondTap = false;
-  zoom.stop();
-  // The strip finishes its settle under the close, so the page meets its thumbnail.
+  // The strip finishes its settle under the close, so the page meets its thumbnail. A photo it leaves goes on shrinking.
+  if (zoom.page() == pager.index()) zoom.stop();
   pager.cancelDrag(lastTime);
   pager.resume(lastTime);
   if (pager.index() != settledIndex) {
@@ -315,22 +316,33 @@ void EngineState::requestClose(CloseReason reason, Vec2 velocity) {
   emit(EventType::CloseRequested, currentIndex(), reason, 0, 0, 0);
 }
 
+void EngineState::landFinishedZoom(double time) {
+  stepZoom(time);
+  if (!zoom.animating() || zoom.remainingDistance(time) >= kLandOnTouch) return;
+  zoom.land();
+  emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
+}
+
 bool EngineState::interrupt(double time) {
   stepPager(time);
   if (pager.animating() && pager.remainingDistance(time) < kLandOnTouch) {
     pager.jumpToTarget();
     settlePager();
   }
-  stepZoom(time);
-  if (zoom.animating() && zoom.remainingDistance(time) < kLandOnTouch) {
-    zoom.land();
-    emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
-  }
+  landFinishedZoom(time);
   stepDismiss(time);
   if (dismiss.animating() && dismiss.remainingDistance(time) < kLandOnTouch) dismiss.reset();
-  const bool moving = pager.animating() || zoom.animating() || dismiss.animating();
+  // Between two pages a finger can only move the strip, so a photo goes on back to fit or from its close drag.
+  if (pager.animating()) {
+    pager.stop();
+    if (zoom.animating() && zoom.staysZoomed()) {
+      zoomCaught = true;
+      zoom.stop();
+    }
+    return true;
+  }
+  const bool moving = zoom.animating() || dismiss.animating();
   if (zoom.animating()) zoomCaught = true;
-  pager.stop();
   zoom.stop();
   dismiss.stop();
   return moving;

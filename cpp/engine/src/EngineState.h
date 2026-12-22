@@ -76,6 +76,8 @@ struct EngineState {
   bool hasCloseTarget = false;
   TriggerRect closeTarget{};
   bool landsOnTarget = false;
+  // The photo a close drag moves, which a command can page away from while it springs back.
+  int32_t dismissPage = 0;
   bool backActive = false;
   // What the running back gesture last reported, and what shows: more while a cancelled one still springs back.
   float backInput = 0;
@@ -130,6 +132,8 @@ struct EngineState {
   void stepBack(double time);
   void stepTransition(double time);
   void settlePager();
+  // Starts the zoom and the close drag over when the strip rests on another page than theirs.
+  void arriveAt(int32_t page);
   void finishClose();
   // Ends the viewer: nothing moves, reports or asks for frames until the next open.
   void emitClosed();
@@ -140,6 +144,8 @@ struct EngineState {
   // Keeps an open or close flight continuous after the current item's fit box changed from before.
   void reshapeFlight(const Rect& before);
   void onCommand(Command command, int32_t argument, double time);
+  // Animates to a page. A zoomed photo returns to fit on its way out, so it never covers the one coming in.
+  void slideTo(int32_t target);
   void onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
   Rect contentRect(int32_t i) const;
   void emit(EventType type, int32_t index, CloseReason reason, float value, float x, float y);
@@ -154,10 +160,12 @@ struct EngineState {
   void onTap(const PointerSample& sample);
   void decideClaim();
   void processTimers(double time);
-  // Stops running animations where they are and returns whether anything was visibly moving.
+  // Stops what a finger can catch where it is and returns whether anything was visibly moving. Between two pages that is only the strip.
   bool interrupt(double time);
   void stepPager(double time);
   void stepZoom(double time);
+  // Ends a zoom animation that looks finished.
+  void landFinishedZoom(double time);
   void startPaging(int32_t id);
   bool pagerAtRest() const;
   bool canZoom() const;

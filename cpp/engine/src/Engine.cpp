@@ -79,10 +79,16 @@ void EngineState::stepPager(double time) {
   if (pager.step(time)) settlePager();
 }
 
+void EngineState::arriveAt(int32_t page) {
+  if (zoom.page() == page) return;
+  setZoomPage(page);
+  dismiss.reset();
+}
+
 void EngineState::settlePager() {
+  arriveAt(pager.index());
   if (pager.index() == settledIndex) return;
   settledIndex = pager.index();
-  setZoomPage(settledIndex);
   emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
 }
 
@@ -148,11 +154,11 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
     case Command::Next:
     case Command::Previous: {
       const int32_t target = pager.index() + (command == Command::Next ? 1 : -1);
-      if (target >= 0 && target < itemCount()) pager.goTo(target, true, lastTime);
+      if (target >= 0 && target < itemCount()) slideTo(target);
       break;
     }
     case Command::GoTo:
-      pager.goTo(argument, true, lastTime);
+      slideTo(std::clamp(argument, 0, std::max(0, itemCount() - 1)));
       break;
     case Command::JumpTo:
       pager.goTo(argument, false, lastTime);
@@ -175,10 +181,20 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
   updateOutput();
 }
 
+void EngineState::slideTo(int32_t target) {
+  if (target != pager.index() && zoom.targetScale() > 1) {
+    zoom.animateTo(1, Vec2{viewport.width / 2, viewport.height / 2}, lastTime);
+  }
+  pager.goTo(target, true, lastTime);
+}
+
 void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pinch, double time) {
   advanceClock(time);
   const bool finite = std::isfinite(deltaX) && std::isfinite(deltaY) && std::isfinite(x) && std::isfinite(y);
   if (!finite || inputLocked() || pointers.count() > 0 || !canZoom()) return;
+  landFinishedZoom(lastTime);
+  // The wheel has no release that would bring the photo back, so it waits for a running spring. A pinch takes over within bounds.
+  if (zoom.springing() && (!pinch || zoom.outOfBounds())) return;
   if (pinch) {
     zoom.zoomAround(static_cast<float>(zoom.scale() * std::exp(-deltaY * config.wheelZoomRate)), Vec2{x, y});
   } else if (!zoom.atFit()) {
@@ -197,6 +213,7 @@ void EngineState::onItems(int32_t count, int32_t index, bool currentReplaced) {
   pager.goTo(clamped, false, lastTime);
   settledIndex = pager.index();
   if (changed) setZoomPage(settledIndex);
+  dismissPage = settledIndex;
   reshapeFlight(before);
   if (changed && hadItems) emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
   updateOutput();
@@ -422,7 +439,7 @@ void EngineState::syncChrome(double time) {
 }
 
 void EngineState::stepZoom(double time) {
-  if (zoom.step(time)) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
+  if (zoom.step(time) && !closing) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
 }
 
 FitInfo EngineState::fitFor(int32_t i) const {
@@ -439,7 +456,7 @@ PageTransform EngineState::gestureTransform(int32_t i) const {
     const Rect fit = fitFor(i).fit;
     t = PageTransform{i, 1, fit.x, fit.y};
   }
-  if (i == currentIndex() && dismiss.active()) {
+  if (i == dismissPage && dismiss.active()) {
     const float s = dismiss.shrink();
     const Vec2 c = dismiss.center();
     const Vec2 o = dismiss.offset();

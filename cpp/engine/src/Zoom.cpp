@@ -8,6 +8,13 @@
 
 namespace imagepreview {
 
+namespace {
+
+// Scales this close to 1 count as fit.
+constexpr double kFitTolerance = 0.01;
+
+}  // namespace
+
 void Zoom::configure(const Config& c) {
   response_ = c.zoomSpringResponse;
   rubberConstant_ = c.rubberBandConstant;
@@ -401,9 +408,16 @@ bool Zoom::step(double time) {
   return s && x && y;
 }
 
-bool Zoom::atFit() const { return std::abs(scale_ - 1) < 0.01; }
+bool Zoom::atFit() const { return std::abs(scale_ - 1) < kFitTolerance; }
+
+bool Zoom::staysZoomed() const { return targetScale() - 1 >= kFitTolerance; }
 
 bool Zoom::animating() const { return scaleSpring_.active() || xSpring_.active() || ySpring_.active(); }
+
+bool Zoom::springing() const {
+  using Mode = Motion::Mode;
+  return scaleSpring_.mode == Mode::Spring || xSpring_.mode == Mode::Spring || ySpring_.mode == Mode::Spring;
+}
 
 float Zoom::closeProgress() const {
   const double span = 1 - closeScale_;

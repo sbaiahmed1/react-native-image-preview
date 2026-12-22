@@ -64,7 +64,13 @@ class Zoom {
   double rawScale() const { return raw_; }
   bool pinching() const { return pinching_; }
   bool atFit() const;
+  // Whether the photo is zoomed once its animations end.
+  bool staysZoomed() const;
   bool animating() const;
+  // Whether an animation is on its way to a fixed end, unlike a glide.
+  bool springing() const;
+  // Whether the photo is below fit, over the maximum or past an edge.
+  bool outOfBounds() const;
   float maxScale() const { return info_.maxScale; }
   // Close progress from 0 to 1 while the scale is below fit.
   float closeProgress() const;
@@ -84,7 +90,6 @@ class Zoom {
   };
 
   bool nearFit() const;
-  bool outOfBounds() const;
   double shownScale(double raw) const;
   double rawFromShown(double shown) const;
   void bounds(double scale, double& loX, double& hiX, double& loY, double& hiY) const;
