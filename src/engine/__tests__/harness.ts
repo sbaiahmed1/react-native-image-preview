@@ -35,9 +35,12 @@ export function testModule(): EngineModule {
   return cachedModule;
 }
 
-afterEach(() => {
+/** Frees every engine made so far. A test that makes hundreds calls it, because the module has 4 MB. */
+export function freeEngines(): void {
   for (const engine of live.splice(0)) engine.destroy();
-});
+}
+
+afterEach(freeEngines);
 
 export interface EngineOptions {
   platform?: Platform;
