@@ -26,8 +26,8 @@ export const THUMBNAIL: TriggerRect = {
 const WASM_PATH = join(__dirname, '../../../cpp/engine/build/wasm/engine.wasm');
 const TRACES_PATH = join(__dirname, '../../../cpp/engine/build/traces');
 
-/** Test files without a trace. sequences rests on limits where the last digit decides, so another math library can send an event more or less. budget measures time. */
-const UNTRACED = ['sequences', 'budget'];
+/** Test files without a trace. budget measures time. */
+const UNTRACED = ['budget'];
 
 const testFile = basename(expect.getState().testPath!, '.test.ts');
 const recording =

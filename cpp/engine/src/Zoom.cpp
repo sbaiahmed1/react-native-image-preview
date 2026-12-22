@@ -12,6 +12,10 @@ namespace {
 
 // Scales this close to 1 count as fit.
 constexpr double kFitTolerance = 0.01;
+// The scale has to be this far beyond a limit to pass it. Rounding alone moves it by less.
+constexpr double kPastLimit = 0.001;
+// It has to come back inside by this share of the limit to pass it again. Fingers that tremble move it by less.
+constexpr double kBackInside = 0.02;
 
 }  // namespace
 
@@ -141,6 +145,7 @@ void Zoom::beginPinch(Vec2 centroid, float distance, bool closes) {
   panning_ = false;
   pinchStartRaw_ = rawFromShown(scale_);
   raw_ = pinchStartRaw_;
+  passedLimit_ = pastLimit();
   pinchStartDistance_ = std::max(1.0f, distance);
   const double x = (centroid.x - tx_) / scale_;
   const double y = (centroid.y - ty_) / scale_;
@@ -152,14 +157,18 @@ void Zoom::beginPinch(Vec2 centroid, float distance, bool closes) {
   historySize_ = 0;
 }
 
-void Zoom::pinchTo(Vec2 centroid, float distance, double time) {
-  if (!pinching_) return;
+bool Zoom::pinchTo(Vec2 centroid, float distance, double time) {
+  if (!pinching_) return false;
   const double depth = closeDepth();
   const double progress = std::min(closeLimit_, depth);
   raw_ = std::max(1e-3, pinchStartRaw_ * std::max(1.0f, distance) / pinchStartDistance_);
   scale_ = shownScale(raw_);
   // A pinch that starts on a photo below fit that did not fade catches up as the fingers move.
   closeLimit_ = closes_ ? progress + std::abs(closeDepth() - depth) : progress;
+  const int32_t past = pastLimit();
+  const bool passes = past != 0 && past != passedLimit_;
+  const bool back = passedLimit_ < 0 ? raw_ >= 1 + kBackInside : raw_ <= info_.maxScale * (1 - kBackInside);
+  if (past != 0 || back) passedLimit_ = past;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
   const double reachX = rubberBandReach(viewport_.width);
@@ -174,6 +183,12 @@ void Zoom::pinchTo(Vec2 centroid, float distance, double time) {
     historyHead_ = (historyHead_ + 1) % kHistory;
     historySize_ = std::min(historySize_ + 1, kHistory);
   }
+  return passes;
+}
+
+int32_t Zoom::pastLimit() const {
+  if (raw_ < 1 - kPastLimit) return -1;
+  return raw_ > info_.maxScale + kPastLimit ? 1 : 0;
 }
 
 double Zoom::rawScaleVelocity(double time) const {

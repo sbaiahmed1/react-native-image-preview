@@ -286,6 +286,145 @@ describe('pinch', () => {
     expect(t.eventsOf(EventType.ZoomLimit)).toHaveLength(1);
   });
 
+  it.each<[string, (t: TestEngine) => void, number, number]>([
+    [
+      'at fit',
+      (t) => {
+        t.drag([350, 422], [150, 422], 120);
+        t.advance(50);
+      },
+      156,
+      -1,
+    ],
+    [
+      'at its maximum',
+      (t) => {
+        // At its left edge, then pushed past it.
+        t.pinch(C, 40, 380, 300, { pan: [1000, 0] });
+        t.settle();
+        t.drag([60, 422], [180, 422], 200, { holdMs: 100 });
+        t.advance(16);
+      },
+      165,
+      1,
+    ],
+  ])(
+    'reports a zoom limit when fingers pass it, not when they rest on a photo %s over a moving strip',
+    (_, start, x, way) => {
+      const t = makeEngine({ index: 1 });
+      start(t);
+      expect(t.out().needsFrame).toBe(true);
+      t.events.length = 0;
+      const fingers = (from: number, apart: number) =>
+        t.move([
+          [1, [from - apart, 400]],
+          [2, [from + 110 + apart, 440]],
+        ]);
+      t.down(1, [x, 400]);
+      t.down(2, [x + 110, 440]);
+      fingers(x + 12, 0);
+      const { scale } = t.page();
+      t.advance(600);
+      expect(t.page().scale).toBeCloseTo(scale, 5);
+      expect(t.out().pagerPosition).toBe(t.out().currentIndex);
+      expect(t.eventsOf(EventType.ZoomLimit)).toHaveLength(0);
+      for (let i = 1; i <= 40; i++) {
+        t.now += 8;
+        fingers(x + 12, (way * i) / 4);
+      }
+      expect(t.eventsOf(EventType.ZoomLimit)).toHaveLength(1);
+    }
+  );
+
+  /** Two fingers that take the photo to a scale. They are base points apart at fit. */
+  const pinchTo = (t: TestEngine, base: number) => (scale: number) => {
+    t.now += 8;
+    t.move([
+      [1, [195 - (base * scale) / 2, 422]],
+      [2, [195 + (base * scale) / 2, 422]],
+    ]);
+  };
+
+  it.each<[string, (t: TestEngine) => (scale: number) => void, number]>([
+    [
+      'two fingers at fit',
+      (t) => {
+        t.pinch(C, 200, 210, 50, { release: false });
+        return pinchTo(t, 200);
+      },
+      -1,
+    ],
+    [
+      'two fingers at the maximum',
+      (t) => {
+        t.pinch(C, 60, 330, 300, { release: false });
+        return pinchTo(t, 60);
+      },
+      1,
+    ],
+    [
+      'one finger at fit',
+      (t) => {
+        t.tap(C);
+        t.advance(60);
+        t.drag(C, [195, 432], 50, { release: false });
+        return (scale) => {
+          t.now += 8;
+          t.move([[1, [195, 422 + Math.log(scale) / 0.008]]]);
+        };
+      },
+      -1,
+    ],
+  ])(
+    'reports a zoom limit again only after %s came back well inside it',
+    (_, start, way) => {
+      const t = makeEngine();
+      const zoomTo = start(t);
+      const limit = way > 0 ? t.engine.fitInfo(0).maxScale : 1;
+      // Goes past the limit by a share of it, or stays inside with a negative one.
+      const past = (share: number) => {
+        zoomTo(limit * (1 + way * share));
+        return t.eventsOf(EventType.ZoomLimit).length;
+      };
+      expect(past(-0.03)).toBe(0);
+      expect(past(0.003)).toBe(1);
+      for (let i = 0; i < 10; i++) {
+        past(-0.003);
+        expect(past(0.003)).toBe(1);
+      }
+      past(-0.015);
+      expect(past(0.003)).toBe(1);
+      past(-0.025);
+      expect(past(0.003)).toBe(2);
+    }
+  );
+
+  it('reports a zoom limit in the next pinch again, but not for a photo caught past it', () => {
+    const t = makeEngine();
+    const reports = () => t.eventsOf(EventType.ZoomLimit).length;
+    t.pinch(C, 200, 170, 200);
+    t.settle();
+    expect(reports()).toBe(1);
+    t.pinch(C, 200, 170, 200);
+    expect(reports()).toBe(2);
+    t.advance(60);
+    expect(t.page().scale).toBeLessThan(0.98);
+    t.pinch(C, 200, 201, 20, { release: false });
+    let apart = 201;
+    const spread = (by: number) => {
+      apart += by;
+      t.now += 8;
+      t.move([
+        [1, [195 - apart / 2, 422]],
+        [2, [195 + apart / 2, 422]],
+      ]);
+    };
+    while (t.page().scale <= 1) spread(0.5);
+    spread(-10);
+    expect(t.page().scale).toBeLessThan(0.98);
+    expect(reports()).toBe(2);
+  });
+
   it('reports crossing the pinch close scale', () => {
     const t = makeEngine();
     t.pinch(C, 200, 140, 300, { release: false });

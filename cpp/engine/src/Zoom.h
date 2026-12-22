@@ -26,7 +26,8 @@ class Zoom {
 
   // Starts a pinch with the content point under centroid pinned to the centroid. A pinch beside the content zooms it around its nearest point. closes says whether it can close the viewer.
   void beginPinch(Vec2 centroid, float distance, bool closes);
-  void pinchTo(Vec2 centroid, float distance, double time);
+  // Follows the fingers. Returns whether the scale passes fit or the maximum, once until it has come back well inside.
+  bool pinchTo(Vec2 centroid, float distance, double time);
   // Scale change per second over the last moments of the pinch.
   double rawScaleVelocity(double time) const;
 
@@ -97,6 +98,8 @@ class Zoom {
   double rawFromShown(double shown) const;
   // How far the scale is below fit, as a share of the way to where a pinch closes.
   double closeDepth() const;
+  // The limit the scale is past: -1 for fit, 1 for the maximum, 0 for none.
+  int32_t pastLimit() const;
   void bounds(double scale, double& loX, double& hiX, double& loY, double& hiY) const;
   double shownAxis(double raw, double lo, double hi, double dimension) const;
   double rawAxis(double shown, double lo, double hi, double dimension) const;
@@ -127,6 +130,8 @@ class Zoom {
   bool closes_ = false;
   // The most closeProgress() can be. Only a pinch that can close the viewer raises it.
   double closeLimit_ = 0;
+  // The limit the pinch passed and has not come back from, as in pastLimit().
+  int32_t passedLimit_ = 0;
   double pinchStartRaw_ = 1;
   double pinchStartDistance_ = 1;
   double pinchX_ = 0;

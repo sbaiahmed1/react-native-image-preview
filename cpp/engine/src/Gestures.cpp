@@ -13,11 +13,6 @@ Vec2 midpoint(Vec2 a, Vec2 b) { return Vec2{(a.x + b.x) / 2, (a.y + b.y) / 2}; }
 
 bool crossed(double before, double after, double limit) { return (before < limit) != (after < limit); }
 
-// True when the scale leaves the range [1, max] in this step.
-bool reachedLimit(double before, double after, double max) {
-  return (before >= 1 && after < 1) || (before <= max && after > max);
-}
-
 // Motion with less than this many points left looks finished, so a touch ends it instead of catching it.
 constexpr float kLandOnTouch = 4;
 // One-finger zoom drives the pinch math with a virtual finger distance around this base.
@@ -259,11 +254,9 @@ void EngineState::movePinch(double time) {
   const Vec2 pa = toPhoto(pointers.position(pointers.idAt(0)));
   const Vec2 pb = toPhoto(pointers.position(pointers.idAt(1)));
   const double before = zoom.rawScale();
-  zoom.pinchTo(midpoint(pa, pb), distance(pa, pb), time);
+  const bool passesLimit = zoom.pinchTo(midpoint(pa, pb), distance(pa, pb), time);
   const double after = zoom.rawScale();
-  if (reachedLimit(before, after, zoom.maxScale())) {
-    emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(after), 0, 0);
-  }
+  if (passesLimit) emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(after), 0, 0);
   if (config.pinchToCloseEnabled && crossed(before, after, config.pinchCloseScale)) {
     emit(EventType::CloseThreshold, currentIndex(), CloseReason::Pinch, static_cast<float>(after), 0, 0);
   }
@@ -276,11 +269,9 @@ void EngineState::followFingers() {
 
 void EngineState::moveOneFingerZoom(double time) {
   const float dy = pointers.position(driverId).y - anchor.y;
-  const double before = zoom.rawScale();
-  zoom.pinchTo(taps.downPoint, static_cast<float>(kOneFingerBase * std::exp(dy * config.oneFingerZoomRate)), time);
-  const double after = zoom.rawScale();
-  if (reachedLimit(before, after, zoom.maxScale())) {
-    emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(after), 0, 0);
+  const float apart = static_cast<float>(kOneFingerBase * std::exp(dy * config.oneFingerZoomRate));
+  if (zoom.pinchTo(taps.downPoint, apart, time)) {
+    emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(zoom.rawScale()), 0, 0);
   }
 }
 
