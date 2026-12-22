@@ -1,5 +1,5 @@
 import { makeEngine } from './harness';
-import { Claim, Command, EventType, PointerPhase } from '../types';
+import { Claim, Command, EventType, Platform, PointerPhase } from '../types';
 
 describe('pointers', () => {
   it('fires a single tap after the double tap timeout', () => {
@@ -33,6 +33,31 @@ describe('pointers', () => {
     t.move([[1, [206, 422]]]);
     expect(t.out().claim).toBe(Claim.Claimed);
   });
+
+  it.each([
+    ['iOS', Platform.IOS, 10, 250],
+    ['Android', Platform.Android, 8, 300],
+  ])(
+    'claims a drag and waits for a second tap as %s does',
+    (_, platform, slop, timeout) => {
+      const drag = makeEngine({ platform });
+      drag.down(1, [195, 422]);
+      drag.move([[1, [195 + slop, 422]]]);
+      expect(drag.out().claim).toBe(Claim.Undecided);
+      drag.move([[1, [195.5 + slop, 422]]]);
+      expect(drag.out().claim).toBe(Claim.Claimed);
+      const scaleAfterTaps = (ms: number) => {
+        const t = makeEngine({ platform });
+        t.tap([195, 422]);
+        t.advance(ms);
+        t.tap([195, 422]);
+        t.advance(1000);
+        return t.page().scale;
+      };
+      expect(scaleAfterTaps(timeout - 10)).toBeGreaterThan(2);
+      expect(scaleAfterTaps(timeout + 10)).toBe(1);
+    }
+  );
 
   it('reports a long press and nothing else', () => {
     const t = makeEngine();

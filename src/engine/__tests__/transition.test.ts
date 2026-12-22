@@ -50,14 +50,38 @@ describe('transitions', () => {
     expect(t.out().contentOpacity).toBe(1);
   });
 
-  it('crossfades under Reduce Motion', () => {
+  it.each<[string, (t: TestEngine) => void]>([
+    ['from a thumbnail', (t) => t.engine.openFrom(trigger, 0)],
+    ['without a thumbnail', (t) => t.engine.openWithoutTrigger(0)],
+  ])('fades in without growing under Reduce Motion, %s', (_, open) => {
     const t = makeEngine();
     t.engine.setReduceMotion(true);
-    t.engine.openFrom(trigger, t.now / 1000);
+    open(t);
     t.advance(100);
-    expect(t.page().scale).toBe(1);
+    expect(t.page()).toMatchObject({ scale: 1, translateY: 275.75 });
     expect(t.out().contentOpacity).toBeCloseTo(0.5, 1);
-    t.settle(400);
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(0);
+    t.advance(110);
+    expect(t.out()).toMatchObject({ contentOpacity: 1, needsFrame: false });
+    expect(t.eventsOf(EventType.Opened)).toHaveLength(1);
+  });
+
+  it('fades out where it is under Reduce Motion, also with a thumbnail to land on', () => {
+    const t = makeEngine();
+    t.engine.setReduceMotion(true);
+    t.drag([195, 300], [195, 540], 600, { holdMs: 100 });
+    t.engine.setCloseTarget(THUMBNAIL);
+    const before = t.page();
+    t.frame();
+    t.advance(100);
+    expect(t.page()).toEqual(before);
+    expect(t.out().contentOpacity).toBeCloseTo(0.5, 1);
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(0);
+    t.advance(110);
+    expect(t.page()).toEqual(before);
+    expect(t.out()).toMatchObject({ contentOpacity: 0, backdropOpacity: 0 });
+    t.advance(1000);
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
   });
 
   it('closes onto the target after a committed swipe', () => {
@@ -623,6 +647,18 @@ describe('transitions', () => {
     expect(t.out().contentOpacity).toBeCloseTo(contentOpacity, 5);
     t.advance(50);
     expect(t.page().scale).toBe(1);
+  });
+
+  it('does not fly to the thumbnail when a size arrives while it fades out under Reduce Motion', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.engine.setReduceMotion(true);
+    t.engine.command(Command.Close, 0, 0);
+    t.engine.setCloseTarget(THUMBNAIL);
+    t.advance(100);
+    t.engine.setItemSize(0, 4000, 3000);
+    t.settle();
+    expect(t.page()).toMatchObject({ scale: 1, translateY: 275.75 });
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
   });
 
   it.each([400, 490, 530, 545])(
