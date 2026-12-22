@@ -99,6 +99,15 @@ export class TestEngine {
     }
   }
 
+  /** Runs frames until done says so, and throws when it has not after maxMs. */
+  advanceUntil(done: () => boolean, maxMs = 1000): void {
+    const end = this.now + maxMs;
+    while (!done()) {
+      if (this.now >= end) throw new Error(`not reached in ${maxMs} ms`);
+      this.advance(1000 / 120);
+    }
+  }
+
   /** Runs frames until the engine rests, and throws when it is still moving after maxMs. */
   settle(maxMs = 3000): void {
     const end = this.now + maxMs;

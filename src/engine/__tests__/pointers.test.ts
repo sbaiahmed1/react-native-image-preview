@@ -132,6 +132,22 @@ describe('pointers', () => {
     expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
   });
 
+  it('keeps the strip next to its page when two times almost match', () => {
+    const t = makeEngine();
+    t.down(1, [300, 422]);
+    t.now += 0.05;
+    t.move([[1, [250, 422]]]);
+    t.up(1, [250, 422]);
+    expect(Math.abs(t.engine.releaseVelocity().x)).toBeLessThanOrEqual(8000);
+    let farthest = 0;
+    while (t.frame()) {
+      farthest = Math.max(farthest, t.out().pagerPosition);
+      t.now += 1000 / 120;
+    }
+    expect(farthest).toBeLessThan(1.1);
+    expect(t.out().currentIndex).toBe(1);
+  });
+
   it('finishes a page change released with a wrong time', () => {
     const t = makeEngine();
     t.drag([350, 422], [150, 422], 200, { release: false });

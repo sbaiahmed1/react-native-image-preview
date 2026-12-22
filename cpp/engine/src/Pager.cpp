@@ -54,7 +54,8 @@ double Pager::rawFromShown(double shown) const {
 void Pager::beginDrag() {
   // A drag that catches a jump over several pages counts from the next page on its way.
   if (std::abs(target_ - position_) > 1) {
-    target_ = static_cast<int32_t>(target_ > position_ ? std::ceil(position_) : std::floor(position_));
+    const double next = target_ > position_ ? std::ceil(position_) : std::floor(position_);
+    target_ = static_cast<int32_t>(std::clamp(next, 0.0, std::max(0.0, count_ - 1.0)));
   }
   animating_ = false;
   frozen_ = false;

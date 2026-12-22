@@ -5,6 +5,18 @@
 
 namespace imagepreview {
 
+namespace {
+
+// Android's maximum fling speed. Two samples at almost the same time can measure far more.
+constexpr float kMaxSpeed = 8000;
+
+Vec2 capped(Vec2 v) {
+  const float speed = std::hypot(v.x, v.y);
+  return speed > kMaxSpeed ? Vec2{v.x * kMaxSpeed / speed, v.y * kMaxSpeed / speed} : v;
+}
+
+}  // namespace
+
 void PointerTracker::configure(double velocityWindow, double velocityStaleTime) {
   window_ = velocityWindow;
   stale_ = velocityStaleTime;
@@ -61,7 +73,7 @@ Vec2 PointerTracker::release(const PointerSample& s, double since) {
   if (p == nullptr) return Vec2{0, 0};
   const bool paused = p->size > 0 && s.time - p->history[(p->head + kHistory - 1) % kHistory].time > stale_;
   record(*p, s);
-  const Vec2 v = paused ? Vec2{0, 0} : velocity(s.id, s.time, since);
+  const Vec2 v = paused ? Vec2{0, 0} : capped(velocity(s.id, s.time, since));
   p->active = false;
   return v;
 }

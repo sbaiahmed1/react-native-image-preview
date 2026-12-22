@@ -193,6 +193,20 @@ describe('pager', () => {
     expect(t.out().currentIndex).toBeLessThan(2);
   });
 
+  it('stays in the list when a fling on a narrow screen is caught past the last page', () => {
+    const t = makeEngine({ width: 60, height: 120, index: 3 });
+    t.down(1, [58, 60]);
+    t.now += 4;
+    t.move([[1, [18, 60]]]);
+    t.up(1, [18, 60]);
+    t.advanceUntil(() => t.out().pagerPosition > 5);
+    t.drag([40, 60], [20, 60], 20, { release: false });
+    expect(t.out().currentIndex).toBe(4);
+    t.release();
+    t.settle();
+    expect(t.out().currentIndex).toBe(4);
+  });
+
   it('stays under the finger that catches the strip past the first page', () => {
     const t = makeEngine();
     t.drag([60, 422], [360, 422], 300, { holdMs: 60 });
