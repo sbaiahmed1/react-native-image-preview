@@ -33,8 +33,8 @@ void Zoom::setPage(int32_t page, const FitInfo& info, Size viewport) {
 }
 
 bool Zoom::setLayout(const FitInfo& info, Size viewport, float pushed) {
-  const Rect& a = info_.fit;
-  const Rect& b = info.fit;
+  const Rect a = info_.fit;
+  const Rect b = info.fit;
   const bool sameFit = a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
   if (sameFit && info.maxScale == info_.maxScale && viewport.width == viewport_.width &&
       viewport.height == viewport_.height) {
@@ -45,21 +45,22 @@ bool Zoom::setLayout(const FitInfo& info, Size viewport, float pushed) {
   bounds(scale_, loX, hiX, loY, hiY);
   const bool pushesHigh = pushed > 0 && tx_ >= hiX - kSettlePosition;
   const bool pushesLow = pushed < 0 && tx_ <= loX + kSettlePosition;
-  const double px = (viewport_.width / 2 - tx_) / scale_;
-  const double py = (viewport_.height / 2 - ty_) / scale_;
-  const double ratio = a.width > 0 ? b.width / a.width : 1;
+  // The picture sits in the middle of the old box, at this share of its new size.
+  const double inner = b.width > 0 && b.height > 0 ? std::min(a.width / b.width, a.height / b.height) : 1;
+  const double px = (viewport_.width / 2 - tx_) / scale_ - (a.width - b.width * inner) / 2;
+  const double py = (viewport_.height / 2 - ty_) / scale_ - (a.height - b.height * inner) / 2;
   info_ = info;
   viewport_ = viewport;
   pinching_ = false;
   panning_ = false;
   scale_ = std::clamp(scale_, 1.0, std::max(1.0, static_cast<double>(info_.maxScale)));
   raw_ = scale_;
-  if (atFit() || a.width <= 0) {
+  if (atFit() || a.width <= 0 || b.width <= 0) {
     resetToFit();
     return true;
   }
-  const Vec2 t = clampedTranslation(Vec2{static_cast<float>(viewport_.width / 2 - px * ratio * scale_),
-                                         static_cast<float>(viewport_.height / 2 - py * ratio * scale_)},
+  const Vec2 t = clampedTranslation(Vec2{static_cast<float>(viewport_.width / 2 - px / inner * scale_),
+                                         static_cast<float>(viewport_.height / 2 - py / inner * scale_)},
                                     scale(), info_.fit, viewport_);
   bounds(scale_, loX, hiX, loY, hiY);
   tx_ = pushesHigh ? hiX : pushesLow ? loX : t.x;

@@ -367,6 +367,32 @@ describe('size and item changes', () => {
     expect(t.out().pagerPosition).toBeCloseTo(before + 1 / 864, 3);
   });
 
+  it('sends ZoomSettled when a size arrives during a zoom animation', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.doubleTap([195, 422]);
+    t.advance(50);
+    t.engine.setItemSize(0, 4000, 3000);
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(2.5, 2);
+    expect(t.eventsOf(EventType.ZoomSettled)).toHaveLength(1);
+  });
+
+  it('keeps the zoomed spot in place when the photo size arrives', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.pinch([195, 422], 60, 300, 300);
+    t.settle();
+    t.drag([195, 500], [150, 420], 300, { holdMs: 100 });
+    t.settle();
+    // The photo was drawn inside the full page, 275.75 points from its top.
+    const { scale, translateX, translateY } = t.page();
+    const top = translateY + 275.75 * scale;
+    expect(Math.abs(top + 146.25 * scale - 422)).toBeGreaterThan(50);
+    t.engine.setItemSize(0, 4000, 3000);
+    expect(t.page().scale).toBeCloseTo(scale, 3);
+    expect(t.page().translateX).toBeCloseTo(translateX, 1);
+    expect(t.page().translateY).toBeCloseTo(top, 1);
+  });
+
   it('keeps a pinch going when the photo size arrives', () => {
     const t = makeEngine({ items: [[0, 0]] });
     t.pinch([195, 422], 100, 150, 200, { release: false });

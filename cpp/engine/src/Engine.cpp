@@ -63,8 +63,11 @@ void EngineState::updateLayout() {
     setZoomPage(pager.index());
     return;
   }
+  const bool wasAnimating = zoom.animating();
   const float pushed = zoom.page() == pager.index() ? pager.pushed() : 0;
-  if (zoom.setLayout(fitFor(zoom.page()), viewport, pushed)) restartZoomGesture();
+  if (!zoom.setLayout(fitFor(zoom.page()), viewport, pushed)) return;
+  if (wasAnimating && !closing) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
+  restartZoomGesture();
 }
 
 int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }

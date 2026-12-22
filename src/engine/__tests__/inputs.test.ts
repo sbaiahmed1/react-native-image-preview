@@ -36,6 +36,19 @@ describe('input hardening', () => {
     expect(Number.isFinite(t.page().scale)).toBe(true);
   });
 
+  it('shows a photo at fit after the screen had no size during a pinch', () => {
+    const t = makeEngine();
+    t.pinch([195, 422], 100, 150, 100, { release: false });
+    t.setViewport(0, 0);
+    t.now += 8;
+    t.move([[1, [110, 422]]]);
+    t.setViewport(390, 844);
+    expect(Number.isFinite(t.page().translateX)).toBe(true);
+    t.release();
+    t.settle();
+    expect(t.page()).toMatchObject({ translateX: 0, translateY: 275.75 });
+  });
+
   it('keeps moving when a pointer time is not a number', () => {
     const t = makeEngine();
     t.drag([350, 422], [150, 422], 200, { release: false });
