@@ -82,6 +82,51 @@ describe('swipe to close', () => {
     expect(t.page().scale).toBeLessThan(1);
   });
 
+  it('springs back under two resting fingers', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 450], 300, { holdMs: 100 });
+    t.advance(30);
+    t.down(1, [145, 422]);
+    t.advance(50);
+    expect(t.out().dismissProgress).toBeGreaterThan(0.3);
+    t.down(2, [245, 422]);
+    t.advance(700);
+    expect(t.out().dismissProgress).toBe(0);
+  });
+
+  it('does not turn the page with a photo that still springs back', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([195, 300], [195, 480], 300, { holdMs: 100 });
+    t.advance(30);
+    t.pinch([195, 422], 100, 140, 40, { release: false });
+    t.up(2, [265, 422]);
+    for (let i = 1; i <= 8; i++) {
+      t.now += 8;
+      t.move([[1, [125 + i * 15, 422]]]);
+    }
+    expect(t.page().scale).toBeGreaterThan(1.05);
+    expect(t.out().backdropOpacity).toBeLessThan(1);
+    expect(t.out().pagerPosition).toBe(1);
+  });
+
+  it('pans a photo that was zoomed while it sprang back', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 430], 300, { holdMs: 60 });
+    t.advance(30);
+    t.pinch([195, 422], 100, 200, 120);
+    t.advance(20);
+    expect(t.out().dismissProgress).toBeGreaterThan(0);
+    const before = t.page().translateX;
+    t.drag([195, 200], [135, 620], 150, { release: false });
+    expect(t.page().translateX).toBeLessThan(before - 50);
+    t.advance(700);
+    expect(t.out().dismissProgress).toBe(0);
+    t.release();
+    t.settle();
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    expect(t.page().scale).toBeGreaterThan(1.5);
+  });
+
   it('still ends a swipe close when its photo is replaced', () => {
     const t = makeEngine();
     t.drag([195, 400], [195, 460], 50);
@@ -91,10 +136,10 @@ describe('swipe to close', () => {
     expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
   });
 
-  it('returns to rest after a pinch lands during the spring back', () => {
+  it('returns to rest after a small pinch during the spring back', () => {
     const t = makeEngine();
     t.drag([195, 300], [195, 400], 300, { holdMs: 100 });
-    t.pinch([195, 422], 200, 150, 200);
+    t.pinch([195, 422], 200, 175, 300);
     t.settle();
     expect(t.out().dismissProgress).toBe(0);
     expect(t.page().scale).toBe(1);

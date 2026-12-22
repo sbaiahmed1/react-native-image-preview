@@ -1,5 +1,5 @@
-import { makeEngine, type Point } from './harness';
-import { EventType, CloseReason, PointerPhase } from '../types';
+import { makeEngine, type Point, type TestEngine } from './harness';
+import { Command, EventType, CloseReason, PointerPhase } from '../types';
 
 const C: Point = [195, 422];
 
@@ -163,6 +163,193 @@ describe('pinch', () => {
       expect(edge()).toBeCloseTo(844, 0);
     }
   );
+
+  /** The point of the current photo that shows at a point on screen. */
+  const under = (t: TestEngine, [x, y]: Point) => {
+    const { scale, translateY } = t.page();
+    return [(x - t.screenX()) / scale, (y - translateY) / scale];
+  };
+
+  it.each<[string, (t: TestEngine) => void, number]>([
+    [
+      'was pushed past its edge',
+      (t) => {
+        t.pinch(C, 100, 200, 300);
+        t.settle();
+        t.drag([60, 422], [355, 422], 300, { holdMs: 60 });
+      },
+      4,
+    ],
+    ['arrives by a swipe', (t) => t.drag([350, 422], [150, 422], 120), 2],
+    [
+      'springs back from a close drag',
+      (t) => t.drag([195, 380], [195, 500], 300, { holdMs: 100 }),
+      2,
+    ],
+  ])('pinches a photo at once when it %s', (_, move, zoomed) => {
+    const t = makeEngine({ index: 1 });
+    move(t);
+    t.advance(50);
+    expect(t.out().needsFrame).toBe(true);
+    t.pinch(C, 100, 130, 40, { release: false });
+    const pinned = under(t, C);
+    for (let d = 135; d <= 200; d += 5) {
+      t.now += 10;
+      t.move([
+        [1, [C[0] - d / 2, C[1]]],
+        [2, [C[0] + d / 2, C[1]]],
+      ]);
+      expect(under(t, C)[0]).toBeCloseTo(pinned[0]!, 1);
+      expect(under(t, C)[1]).toBeCloseTo(pinned[1]!, 1);
+    }
+    t.advance(400);
+    expect(under(t, C)[0]).toBeCloseTo(pinned[0]!, 1);
+    expect(t.page().scale / zoomed).toBeGreaterThan(0.85);
+    expect(t.out().pagerPosition).toBe(t.out().currentIndex);
+    t.release();
+    t.settle();
+    expect(t.page().scale / zoomed).toBeGreaterThan(0.85);
+  });
+
+  it('pinches the next photo once it is under the fingers, not while it is off screen', () => {
+    const t = makeEngine({ index: 1 });
+    t.engine.command(Command.Next, 0, 0);
+    t.advance(20);
+    t.pinch(C, 100, 130, 40, { release: false });
+    expect(t.page(1).scale).toBe(1);
+    expect(t.page(2).scale).toBe(1);
+    t.advance(500);
+    expect(t.out().pagerPosition).toBe(2);
+    expect(t.page(2).translateX).toBe(0);
+    for (let d = 130; d <= 200; d += 5) {
+      t.now += 10;
+      t.move([
+        [1, [C[0] - d / 2, C[1]]],
+        [2, [C[0] + d / 2, C[1]]],
+      ]);
+    }
+    expect(t.page(2).scale).toBeGreaterThan(1.3);
+  });
+
+  it('pinches the next photo while a zoomed one leaves', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    t.drag([380, 422], [80, 422], 150);
+    t.advance(60);
+    expect(t.out().currentIndex).toBe(2);
+    const before = t.page(1);
+    expect(before.scale).toBeCloseTo(2, 2);
+    t.pinch(C, 100, 150, 80, { release: false });
+    expect(t.out().pagerPosition).toBeLessThan(2);
+    expect(t.page(1)).toEqual(before);
+    expect(t.page(2).scale).toBeCloseTo(1.5, 1);
+    t.release();
+    t.settle();
+    expect(t.page(1).scale).toBe(1);
+    expect(t.page(2).scale).toBeCloseTo(1.5, 1);
+  });
+
+  it('lets a photo that leaves finish springing back before the next one zooms', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 480], 300, { holdMs: 100 });
+    t.engine.command(Command.Next, 0, t.now / 1000);
+    t.advance(100);
+    const before = t.page(0).translateY - 275.75;
+    expect(before).toBeGreaterThan(30);
+    t.pinch(C, 100, 125, 16, { release: false });
+    expect(t.page(0).translateY - 275.75).toBeGreaterThan(before / 2);
+    expect(t.page(1).scale).toBe(1);
+  });
+
+  it('forgets how a zoomed photo left when the list or the viewer changes', () => {
+    const start = () => {
+      const t = makeEngine({ index: 1 });
+      t.pinch(C, 100, 200, 300);
+      t.settle();
+      t.drag([380, 422], [80, 422], 150);
+      t.advance(60);
+      t.pinch(C, 100, 150, 80, { release: false });
+      expect(t.page(1).scale).toBeCloseTo(2, 2);
+      return t;
+    };
+    const renumbered = start();
+    const before = renumbered.page(1);
+    renumbered.engine.setItems(8, 5);
+    expect(renumbered.page(4)).toEqual({ ...before, index: 4 });
+    const replaced = start();
+    replaced.engine.setItems(5, 2, true);
+    expect(replaced.page(1).scale).toBe(1);
+    const reopened = start();
+    reopened.engine.command(Command.Close, 0, reopened.now / 1000);
+    reopened.settle();
+    expect(reopened.eventsOf(EventType.Closed)).toHaveLength(1);
+    reopened.engine.openWithoutTrigger(reopened.now / 1000);
+    expect(reopened.page(1).scale).toBe(1);
+  });
+
+  it('reports the photo that comes in before its zoom', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([350, 422], [150, 422], 120);
+    t.advance(60);
+    expect(t.eventsOf(EventType.IndexChanged)).toHaveLength(0);
+    t.pinch(C, 100, 130, 40, { release: false });
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 2 }),
+    ]);
+    t.release();
+    t.settle();
+    expect(t.events.map((event) => [event.type, event.index])).toEqual([
+      [EventType.IndexChanged, 2],
+      [EventType.ZoomSettled, 2],
+    ]);
+  });
+
+  it('keeps the photo under the fingers when a resize snaps the strip home', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    t.drag([60, 422], [355, 422], 300, { holdMs: 60 });
+    t.advance(30);
+    t.pinch(C, 100, 130, 40, { release: false });
+    const before = t.screenX();
+    expect(t.out().pagerPosition).toBeLessThan(0.98);
+    t.setViewport(390, 844);
+    expect(t.out().pagerPosition).toBe(1);
+    expect(t.screenX()).toBeCloseTo(before, 1);
+    t.frame();
+    expect(t.screenX()).toBeCloseTo(before, 1);
+  });
+
+  it('turns the strip loose for a pinch after a long press', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([350, 422], [150, 422], 120);
+    t.advance(60);
+    t.down(1, [145, 422]);
+    t.advance(600);
+    expect(t.eventsOf(EventType.LongPress)).toHaveLength(1);
+    expect(t.out().pagerPosition).toBeLessThan(2);
+    t.down(2, [245, 422]);
+    t.advance(400);
+    expect(t.out().pagerPosition).toBe(2);
+  });
+
+  it('turns a push past the edge into a pinch when a second finger lands', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    t.drag([60, 422], [355, 422], 300, { release: false });
+    const before = t.screenX();
+    t.down(2, [255, 422]);
+    expect(t.screenX()).toBeCloseTo(before, 1);
+    for (let i = 1; i <= 30; i++) {
+      t.now += 8;
+      t.move([[2, [255 - i * 3, 422]]]);
+    }
+    expect(t.page().scale).toBeGreaterThan(3);
+    t.advance(300);
+    expect(t.out().pagerPosition).toBe(1);
+  });
 
   it('closes on a fast pinch in that arrives after a newer frame', () => {
     const t = makeEngine();

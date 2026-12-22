@@ -86,6 +86,8 @@ struct EngineState {
   bool backSpringing = false;
   float backFrom = 0;
   double backT0 = 0;
+  // How a zoomed photo leaves while two fingers already zoom the next one.
+  PageTransform leaving{-1, 1, 0, 0};
   int32_t driverId = -1;
   Vec2 anchor{0, 0};
   float panExcess = 0;
@@ -137,6 +139,8 @@ struct EngineState {
   void settlePager();
   // Starts the zoom and the close drag over when the strip rests on another page than theirs.
   void arriveAt(int32_t page);
+  // Sends IndexChanged when the page the strip goes to is not the one last reported.
+  void reportIndex();
   void finishClose();
   // Ends the viewer: nothing moves, reports or asks for frames until the next open.
   void emitClosed();
@@ -175,9 +179,18 @@ struct EngineState {
   void landFinishedZoom(double time);
   void startPaging(int32_t id);
   bool pagerAtRest() const;
+  bool zoomableItem() const;
+  // Whether the fingers have not been given a job yet.
+  bool undecided() const;
   bool canZoom() const;
+  // Whether the two fingers that are down can zoom the current photo, which the strip or a close drag may still be moving.
+  bool canPinch() const;
+  // A point on screen as the current photo's zoom sees it, without a strip or a close drag that moves on its own.
+  Vec2 toPhoto(Vec2 point) const;
   void startPinch(bool fromDown);
   void movePinch(double time);
+  // Keeps the photo under the fingers that zoom or pan it while a strip or a close drag still moves below it.
+  void followFingers();
   void endPinch(double time);
   // Follows a finger whose travel counts from a point.
   void startPan(int32_t id, Vec2 from, bool afterPinch);

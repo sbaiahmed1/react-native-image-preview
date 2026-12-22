@@ -87,7 +87,12 @@ void EngineState::arriveAt(int32_t page) {
 }
 
 void EngineState::settlePager() {
+  leaving.index = -1;
   arriveAt(pager.index());
+  reportIndex();
+}
+
+void EngineState::reportIndex() {
   if (pager.index() == settledIndex) return;
   settledIndex = pager.index();
   emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
@@ -232,6 +237,7 @@ void EngineState::renumberItems(int32_t count, int32_t index) {
   dismissPage += by;
   if (dismissPage < 0 || dismissPage >= count) dismiss.reset();
   zoom.renumber(zoom.page() + by);
+  if (leaving.index >= 0) leaving.index += by;
   if (zoom.page() < 0 || zoom.page() >= count) setZoomPage(index);
   if (!turning || pagerAtRest()) {
     settledIndex = index;
@@ -249,6 +255,7 @@ void EngineState::renumberItems(int32_t count, int32_t index) {
 void EngineState::replaceItems(int32_t count, int32_t index) {
   // The photo under the fingers is gone, so they do nothing until they lift.
   if (gesture == Gesture::Paging || zoomGesture()) gesture = Gesture::Passive;
+  leaving.index = -1;
   items.resize(static_cast<size_t>(std::max(count, 0)));
   updateLayout();
   pager.goTo(index, false, lastTime);
@@ -422,6 +429,7 @@ void EngineState::resetForOpen() {
   pointers.clear();
   gesture = Gesture::None;
   taps = TapState{};
+  leaving.index = -1;
   backActive = false;
   backSpringing = false;
   backInput = 0;
@@ -494,6 +502,8 @@ PageTransform EngineState::gestureTransform(int32_t i) const {
   if (i == zoom.page()) {
     const Vec2 z = zoom.translate();
     t = PageTransform{i, zoom.scale(), z.x, z.y};
+  } else if (i == leaving.index) {
+    t = leaving;
   } else {
     const Rect fit = fitFor(i).fit;
     t = PageTransform{i, 1, fit.x, fit.y};
@@ -590,6 +600,7 @@ void EngineState::step(double time) {
 }
 
 void EngineState::updateOutput() {
+  followFingers();
   syncChrome(lastTime);
   Output& o = output;
   o.pagerPosition = pager.position();

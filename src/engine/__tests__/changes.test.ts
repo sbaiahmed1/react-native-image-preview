@@ -194,6 +194,15 @@ describe('size and item changes', () => {
     ]);
   });
 
+  it('reports only the new photo when the list shrinks under a pinch', () => {
+    const t = makeEngine({ index: 4 });
+    t.pinch([195, 422], 100, 150, 100, { release: false });
+    t.engine.setItems(3, 1, true);
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 1 }),
+    ]);
+  });
+
   it.each([5, 9])(
     'keeps a photo that a pinch left past its edge when the list has %i photos',
     (count) => {

@@ -136,6 +136,43 @@ describe('zoomed pan', () => {
     expect(t.out().currentIndex).toBe(1);
   });
 
+  it('does not turn a pull past the edge into a push when the strip comes to rest', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    t.drag([60, 422], [355, 422], 300, { holdMs: 60 });
+    t.advance(20);
+    t.pinch(C, 100, 125, 30, { release: false });
+    t.up(2, [257.5, 422]);
+    for (let i = 1; i <= 5; i++) {
+      t.now += 8;
+      t.move([[1, [132.5 + i * 12, 422]]]);
+    }
+    expect(t.out().pagerPosition).toBeLessThan(1);
+    t.advance(500);
+    expect(t.out().pagerPosition).toBe(1);
+    expect(t.page().translateX).toBeGreaterThan(20);
+  });
+
+  it('keeps a pushed photo in place when another finger takes over', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    t.drag([100, 422], [370, 422], 300, { release: false });
+    const before = t.screenX();
+    expect(before).toBeGreaterThan(50);
+    t.down(2, [200, 600]);
+    t.advance(100);
+    expect(t.screenX()).toBeCloseTo(before, 1);
+    t.up(1, [370, 422]);
+    expect(t.screenX()).toBeCloseTo(before, 1);
+    t.advance(400);
+    expect(t.out().pagerPosition).toBe(1);
+    t.up(2, [200, 600]);
+    t.settle();
+    expect(t.page().translateX).toBeCloseTo(0, 1);
+  });
+
   it('pans a zoomed photo again when a finger catches the strip on its way back', () => {
     const t = makeEngine({ index: 1 });
     t.pinch(C, 100, 200, 300);

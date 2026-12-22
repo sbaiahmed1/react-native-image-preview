@@ -58,7 +58,14 @@ void EngineState::onDown(const PointerSample& s) {
   if (!first) {
     taps.longPressArmed = false;
     taps.multiTouch = true;
-    if (gesture == Gesture::Panning && canZoom()) startPinch(false);
+    // Two fingers only zoom the photo, so the strip and a close drag finish their way under them.
+    if (undecided()) {
+      pager.resume(lastTime);
+      dismiss.resume(lastTime);
+    } else if (gesture == Gesture::Panning) {
+      pager.cancelDrag(lastTime);
+      startPinch(false);
+    }
     return;
   }
   const Vec2 point{s.x, s.y};
@@ -89,9 +96,8 @@ void EngineState::onDown(const PointerSample& s) {
 
 void EngineState::onMove(const PointerSample* samples, int32_t count) {
   for (int32_t i = 0; i < count; i++) pointers.move(samples[i]);
-  const bool unclaimed = gesture == Gesture::Pending || gesture == Gesture::LongPressed;
-  if (unclaimed && nearlyOpen() && pointers.maxTravel() > config.touchSlop) landOpening();
-  if (unclaimed && !openingFlight() && pointers.maxTravel() > config.touchSlop) {
+  if (undecided() && nearlyOpen() && pointers.maxTravel() > config.touchSlop) landOpening();
+  if (undecided() && !openingFlight() && pointers.maxTravel() > config.touchSlop) {
     taps.longPressArmed = false;
     decideClaim();
   }
@@ -120,16 +126,43 @@ bool EngineState::pagerAtRest() const {
   return !pager.animating() && pager.position() == static_cast<float>(pager.index());
 }
 
-bool EngineState::canZoom() const {
+bool EngineState::undecided() const { return gesture == Gesture::Pending || gesture == Gesture::LongPressed; }
+
+bool EngineState::zoomableItem() const {
   const int32_t i = currentIndex();
-  const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
-  return zoomable && pagerAtRest() && !dismiss.active() && zoom.page() == i;
+  return i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
+}
+
+bool EngineState::canZoom() const {
+  return zoomableItem() && pagerAtRest() && !dismiss.active() && zoom.page() == currentIndex();
+}
+
+bool EngineState::canPinch() const {
+  if (!zoomableItem() || pager.dragging() || dismiss.dragging()) return false;
+  if (zoom.page() == currentIndex()) return true;
+  // The photo that comes in has to be under the fingers, and the one that leaves back from its close drag.
+  const float x = midpoint(pointers.position(pointers.idAt(0)), pointers.position(pointers.idAt(1))).x - pager.pushed();
+  return x >= 0 && x <= viewport.width && !dismiss.active();
+}
+
+Vec2 EngineState::toPhoto(Vec2 p) const {
+  const Vec2 c = dismiss.center();
+  if (pager.animating()) p.x -= pager.pushed();
+  if (dismiss.active() && dismissPage == currentIndex()) {
+    const float s = dismiss.shrink();
+    const Vec2 o = dismiss.offset();
+    p = Vec2{c.x + (p.x - o.x - c.x) / s, c.y + (p.y - o.y - c.y) / s};
+  }
+  return p;
 }
 
 void EngineState::decideClaim() {
   if (pointers.count() == 2) {
-    if (canZoom()) {
+    if (canPinch()) {
       startPinch(true);
+    } else if (zoomableItem()) {
+      // The pinch starts from here once the next photo is under the fingers.
+      pointers.rebase();
     } else {
       gesture = Gesture::Passive;
     }
@@ -145,7 +178,7 @@ void EngineState::decideClaim() {
     }
     return;
   }
-  if (dismiss.active()) {
+  if (dismiss.active() && zoom.atFit()) {
     startDismiss(id);
     return;
   }
@@ -202,8 +235,14 @@ void EngineState::startPaging(int32_t id) {
 void EngineState::startPinch(bool fromDown) {
   const int32_t a = pointers.idAt(0);
   const int32_t b = pointers.idAt(1);
-  const Vec2 pa = fromDown ? pointers.downPosition(a) : pointers.position(a);
-  const Vec2 pb = fromDown ? pointers.downPosition(b) : pointers.position(b);
+  if (zoom.page() != currentIndex()) {
+    const Vec2 t = zoom.translate();
+    leaving = PageTransform{zoom.page(), zoom.scale(), t.x, t.y};
+  }
+  arriveAt(currentIndex());
+  reportIndex();
+  const Vec2 pa = toPhoto(fromDown ? pointers.downPosition(a) : pointers.position(a));
+  const Vec2 pb = toPhoto(fromDown ? pointers.downPosition(b) : pointers.position(b));
   zoom.beginPinch(midpoint(pa, pb), distance(pa, pb), true);
   zoomCaught = false;
   gesture = Gesture::Pinching;
@@ -211,8 +250,8 @@ void EngineState::startPinch(bool fromDown) {
 }
 
 void EngineState::movePinch(double time) {
-  const Vec2 pa = pointers.position(pointers.idAt(0));
-  const Vec2 pb = pointers.position(pointers.idAt(1));
+  const Vec2 pa = toPhoto(pointers.position(pointers.idAt(0)));
+  const Vec2 pb = toPhoto(pointers.position(pointers.idAt(1)));
   const double before = zoom.rawScale();
   zoom.pinchTo(midpoint(pa, pb), distance(pa, pb), time);
   const double after = zoom.rawScale();
@@ -222,6 +261,11 @@ void EngineState::movePinch(double time) {
   if (config.pinchToCloseEnabled && crossed(before, after, config.pinchCloseScale)) {
     emit(EventType::CloseThreshold, currentIndex(), CloseReason::Pinch, static_cast<float>(after), 0, 0);
   }
+}
+
+void EngineState::followFingers() {
+  if (gesture == Gesture::Pinching) movePinch(touchTime);
+  if (gesture == Gesture::Panning) movePan();
 }
 
 void EngineState::moveOneFingerZoom(double time) {
@@ -241,6 +285,8 @@ void EngineState::doubleTap(double time) {
 }
 
 PagerSides EngineState::pagerSides() const {
+  // A strip that moves on its own takes no push, and neither does one under a photo that still springs back.
+  if (pager.animating() || dismiss.active()) return PagerSides{false, false};
   const int32_t i = currentIndex();
   const bool hasPrevious = i - 1 >= 0;
   const bool hasNext = i + 1 < itemCount();
@@ -250,12 +296,13 @@ PagerSides EngineState::pagerSides() const {
 void EngineState::startPan(int32_t id, Vec2 from, bool afterPinch) {
   gesture = Gesture::Panning;
   driverId = id;
-  anchor = from;
+  anchor = toPhoto(from);
   panExcess = 0;
   zoomCaught = false;
+  dismiss.resume(lastTime);
   zoom.beginPan(pagerSides(), afterPinch);
   const float pushed = pager.pushed();
-  if (pushed != 0) {
+  if (pushed != 0 && !pager.animating()) {
     zoom.rebasePan(pushed, pagerSides());
     pager.beginPush();
   }
@@ -274,7 +321,7 @@ void EngineState::restartZoomGesture() {
 }
 
 void EngineState::movePan() {
-  const Vec2 p = pointers.position(driverId);
+  const Vec2 p = toPhoto(pointers.position(driverId));
   panExcess = zoom.panBy(Vec2{p.x - anchor.x, p.y - anchor.y}, pagerSides());
   if (panExcess != 0 && !pager.dragging()) pager.beginPush();
   if (pager.dragging()) pager.dragBy(panExcess);
@@ -319,10 +366,7 @@ void EngineState::requestClose(CloseReason reason, Vec2 velocity) {
   if (zoom.page() == pager.index()) zoom.stop();
   pager.cancelDrag(lastTime);
   pager.resume(lastTime);
-  if (pager.index() != settledIndex) {
-    settledIndex = pager.index();
-    emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
-  }
+  reportIndex();
   emit(EventType::CloseRequested, currentIndex(), reason, 0, 0, 0);
 }
 
@@ -378,6 +422,7 @@ void EngineState::onUp(const PointerSample& s) {
       } else if (gesture == Gesture::Dismissing) {
         dismiss.rebase();
       } else {
+        anchor = toPhoto(anchor);
         zoom.rebasePan(panExcess, pagerSides());
       }
     }
@@ -413,9 +458,7 @@ void EngineState::onTap(const PointerSample& s) {
     return;
   }
   taps.point = taps.downPoint;
-  const int32_t i = currentIndex();
-  const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
-  if (!zoomable) {
+  if (!zoomableItem()) {
     if (!taps.caughtMotion) emitSingleTap(lastTime);
     return;
   }
@@ -437,7 +480,7 @@ void EngineState::restoreInterrupted(Vec2 focus, double time) {
 }
 
 void EngineState::onChildClaimed(bool claimed) {
-  if (claimed && (gesture == Gesture::Pending || gesture == Gesture::LongPressed)) {
+  if (claimed && undecided()) {
     gesture = Gesture::Declined;
     taps.longPressArmed = false;
   }
@@ -486,8 +529,7 @@ void EngineState::emitSingleTap(double time) {
   const Vec2 p = taps.point;
   const bool inside = p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
   emit(EventType::SingleTap, i, CloseReason::None, inside ? 1 : 0, p.x, p.y);
-  const bool zoomable = i >= 0 && i < itemCount() && items[static_cast<size_t>(i)].zoomable;
-  if (zoomable) chrome.toggle(time);
+  if (zoomableItem()) chrome.toggle(time);
 }
 
 }  // namespace imagepreview
