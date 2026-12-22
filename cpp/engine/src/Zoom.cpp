@@ -32,7 +32,7 @@ void Zoom::setPage(int32_t page, const FitInfo& info, Size viewport) {
   resetToFit();
 }
 
-bool Zoom::setLayout(const FitInfo& info, Size viewport) {
+bool Zoom::setLayout(const FitInfo& info, Size viewport, float pushed) {
   const Rect& a = info_.fit;
   const Rect& b = info.fit;
   const bool sameFit = a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
@@ -41,6 +41,10 @@ bool Zoom::setLayout(const FitInfo& info, Size viewport) {
     return false;
   }
   jumpToTarget();
+  double loX, hiX, loY, hiY;
+  bounds(scale_, loX, hiX, loY, hiY);
+  const bool pushesHigh = pushed > 0 && tx_ >= hiX - kSettlePosition;
+  const bool pushesLow = pushed < 0 && tx_ <= loX + kSettlePosition;
   const double px = (viewport_.width / 2 - tx_) / scale_;
   const double py = (viewport_.height / 2 - ty_) / scale_;
   const double ratio = a.width > 0 ? b.width / a.width : 1;
@@ -57,7 +61,8 @@ bool Zoom::setLayout(const FitInfo& info, Size viewport) {
   const Vec2 t = clampedTranslation(Vec2{static_cast<float>(viewport_.width / 2 - px * ratio * scale_),
                                          static_cast<float>(viewport_.height / 2 - py * ratio * scale_)},
                                     scale(), info_.fit, viewport_);
-  tx_ = t.x;
+  bounds(scale_, loX, hiX, loY, hiY);
+  tx_ = pushesHigh ? hiX : pushesLow ? loX : t.x;
   ty_ = t.y;
   return true;
 }
@@ -195,11 +200,11 @@ double Zoom::rawScaleVelocity(double time) const {
 void Zoom::beginPan(PagerSides sides, bool afterPinch) {
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  const int32_t side = tx_ > hiX ? 1 : tx_ < loX ? -1 : 0;
-  pinchedPastSide_ = afterPinch ? side : 0;
+  const double past = tx_ > hiX ? tx_ - hiX : tx_ < loX ? tx_ - loX : 0;
+  const bool onPagerSide = (past > 0 && sides.positive) || (past < 0 && sides.negative);
+  pinchedPastSide_ = !afterPinch ? 0 : past > 0 ? 1 : past < 0 ? -1 : 0;
+  heldPast_ = !afterPinch && onPagerSide ? past : 0;
   rebasePan(0);
-  const bool toPager = !afterPinch && ((side > 0 && sides.positive) || (side < 0 && sides.negative));
-  if (toPager) panRawX_ = tx_;
 }
 
 void Zoom::rebasePan(float carriedExcess) {
@@ -208,7 +213,7 @@ void Zoom::rebasePan(float carriedExcess) {
   panning_ = true;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  panRawX_ = rawAxis(tx_, loX, hiX, viewport_.width) + carriedExcess;
+  panRawX_ = (heldPast_ != 0 ? tx_ : rawAxis(tx_, loX, hiX, viewport_.width)) + carriedExcess;
   panRawY_ = rawAxis(ty_, loY, hiY, viewport_.height);
 }
 
@@ -219,13 +224,20 @@ float Zoom::panBy(Vec2 delta, PagerSides sides) {
   const double rawX = panRawX_ + delta.x;
   const bool cameBack = pinchedPastSide_ > 0 ? rawX <= hiX : rawX >= loX;
   if (cameBack) pinchedPastSide_ = 0;
+  // Content held past an edge only comes back.
+  if (heldPast_ > 0) heldPast_ = std::clamp(rawX - hiX, 0.0, heldPast_);
+  if (heldPast_ < 0) heldPast_ = std::clamp(rawX - loX, heldPast_, 0.0);
+  const double high = hiX + std::max(0.0, heldPast_);
+  const double low = loX + std::min(0.0, heldPast_);
   float excess = 0;
-  if (rawX > hiX && sides.positive && pinchedPastSide_ <= 0) {
-    tx_ = hiX;
-    excess = static_cast<float>(rawX - hiX);
-  } else if (rawX < loX && sides.negative && pinchedPastSide_ >= 0) {
-    tx_ = loX;
-    excess = static_cast<float>(rawX - loX);
+  if (rawX > high && sides.positive && pinchedPastSide_ <= 0) {
+    tx_ = high;
+    excess = static_cast<float>(rawX - high);
+  } else if (rawX < low && sides.negative && pinchedPastSide_ >= 0) {
+    tx_ = low;
+    excess = static_cast<float>(rawX - low);
+  } else if (heldPast_ != 0) {
+    tx_ = std::clamp(rawX, low, high);
   } else {
     tx_ = shownAxis(rawX, loX, hiX, viewport_.width);
   }
@@ -235,6 +247,8 @@ float Zoom::panBy(Vec2 delta, PagerSides sides) {
 
 void Zoom::endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time) {
   panning_ = false;
+  const bool held = heldPast_ != 0;
+  heldPast_ = 0;
   const double hi = std::max(1.0, static_cast<double>(info_.maxScale));
   if (scale_ < 1 || scale_ > hi || nearFit()) {
     settle(focus, 0, time);
@@ -243,7 +257,7 @@ void Zoom::endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time) {
   stop();
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  if (!handedOff) startAxis(xSpring_, tx_, velocity.x, loX, hiX, time);
+  if (!handedOff || held) startAxis(xSpring_, tx_, handedOff ? 0 : velocity.x, loX, hiX, time);
   startAxis(ySpring_, ty_, velocity.y, loY, hiY, time);
 }
 

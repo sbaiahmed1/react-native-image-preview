@@ -61,9 +61,10 @@ void EngineState::updateLayout() {
   dismiss.setViewport(viewport);
   if (zoom.page() != settledIndex) {
     setZoomPage(settledIndex);
-  } else if (zoom.setLayout(fitFor(settledIndex), viewport)) {
-    restartZoomGesture();
+    return;
   }
+  const float pushed = zoom.page() == pager.index() ? pager.pushed() : 0;
+  if (zoom.setLayout(fitFor(settledIndex), viewport, pushed)) restartZoomGesture();
 }
 
 int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }

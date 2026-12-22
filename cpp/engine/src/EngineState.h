@@ -172,7 +172,8 @@ struct EngineState {
   void startPinch(bool fromDown);
   void movePinch(double time);
   void endPinch(double time);
-  void startPan(int32_t id, bool afterPinch);
+  // Follows a finger whose travel counts from a point.
+  void startPan(int32_t id, Vec2 from, bool afterPinch);
   // Goes on with a running pinch, pan or one-finger zoom after the layout changed under it.
   void restartZoomGesture();
   void movePan();

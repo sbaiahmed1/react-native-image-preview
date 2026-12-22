@@ -11,6 +11,8 @@ class Pager {
   void setLayout(float stride, int32_t count, bool rtl);
 
   void beginDrag();
+  // Starts a drag that counts from the page at rest, for a zoomed photo pushed past its edge.
+  void beginPush();
   // Moves the strip by dx points of finger travel from where the drag began.
   void dragBy(float dx);
   // Follows a new finger from the current position, within the same drag.
@@ -33,6 +35,8 @@ class Pager {
 
   float position() const { return static_cast<float>(position_); }
   int32_t index() const { return target_; }
+  // Points the strip shows away from its page at rest, in the direction of the finger.
+  float pushed() const;
   bool animating() const { return animating_; }
   bool dragging() const { return dragging_; }
 

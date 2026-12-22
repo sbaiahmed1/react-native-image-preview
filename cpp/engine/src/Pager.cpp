@@ -67,6 +67,16 @@ void Pager::beginDrag() {
   dragTravel_ = 0;
 }
 
+void Pager::beginPush() {
+  beginDrag();
+  dragOrigin_ = base_;
+  dragStart_ = base_;
+}
+
+float Pager::pushed() const {
+  return static_cast<float>((rtl_ ? 1 : -1) * (position_ - target_) * stride_);
+}
+
 void Pager::dragBy(float dx) {
   if (!dragging_ || stride_ <= 0) return;
   dragTravel_ = dx;

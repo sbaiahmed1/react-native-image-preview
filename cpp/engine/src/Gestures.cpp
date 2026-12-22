@@ -137,7 +137,12 @@ void EngineState::decideClaim() {
   }
   const int32_t id = pointers.idAt(0);
   if (!pagerAtRest()) {
-    startPaging(id);
+    // A zoomed photo caught on its way back goes on with the push that moved the strip.
+    if (zoom.page() == currentIndex() && zoom.staysZoomed()) {
+      startPan(id, pointers.downPosition(id), false);
+    } else {
+      startPaging(id);
+    }
     return;
   }
   if (dismiss.active()) {
@@ -145,7 +150,7 @@ void EngineState::decideClaim() {
     return;
   }
   if (!zoom.atFit() && zoom.page() == currentIndex()) {
-    startPan(id, false);
+    startPan(id, pointers.downPosition(id), false);
     return;
   }
   const Vec2 p = pointers.position(id);
@@ -242,20 +247,24 @@ PagerSides EngineState::pagerSides() const {
   return rtl ? PagerSides{hasNext, hasPrevious} : PagerSides{hasPrevious, hasNext};
 }
 
-void EngineState::startPan(int32_t id, bool afterPinch) {
+void EngineState::startPan(int32_t id, Vec2 from, bool afterPinch) {
   gesture = Gesture::Panning;
   driverId = id;
-  anchor = afterPinch ? pointers.position(id) : pointers.downPosition(id);
+  anchor = from;
   panExcess = 0;
   zoomCaught = false;
   zoom.beginPan(pagerSides(), afterPinch);
+  const float pushed = pager.pushed();
+  if (pushed != 0) {
+    zoom.rebasePan(pushed);
+    pager.beginPush();
+  }
   movePan();
 }
 
 void EngineState::restartZoomGesture() {
   if (gesture == Gesture::Panning) {
-    pager.cancelDrag(lastTime);
-    startPan(driverId, true);
+    startPan(driverId, pointers.position(driverId), false);
   } else if (gesture == Gesture::Pinching) {
     startPinch(false);
   } else if (gesture == Gesture::OneFingerZoom) {
@@ -267,7 +276,7 @@ void EngineState::restartZoomGesture() {
 void EngineState::movePan() {
   const Vec2 p = pointers.position(driverId);
   panExcess = zoom.panBy(Vec2{p.x - anchor.x, p.y - anchor.y}, pagerSides());
-  if (panExcess != 0 && !pager.dragging()) pager.beginDrag();
+  if (panExcess != 0 && !pager.dragging()) pager.beginPush();
   if (pager.dragging()) pager.dragBy(panExcess);
 }
 
@@ -292,7 +301,8 @@ void EngineState::endPinch(double time) {
     return;
   }
   gestureSince = time;
-  startPan(pointers.idAt(0), true);
+  const int32_t id = pointers.idAt(0);
+  startPan(id, pointers.position(id), true);
 }
 
 void EngineState::requestClose(CloseReason reason, Vec2 velocity) {

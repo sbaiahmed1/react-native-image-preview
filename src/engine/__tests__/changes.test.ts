@@ -1,4 +1,4 @@
-import { makeEngine } from './harness';
+import { makeEngine, type Point, type TestEngine } from './harness';
 import { EventType } from '../types';
 
 describe('size and item changes', () => {
@@ -103,6 +103,41 @@ describe('size and item changes', () => {
     t.move([[1, [250, 422]]]);
     expect(t.page().translateX).toBeCloseTo(before + 20, 0);
   });
+
+  it.each<[string, number, (t: TestEngine) => void, number]>([
+    ['left', 1, (t) => t.engine.setItemSize(1, 4000, 3000), 410],
+    ['right', -1, (t) => t.engine.setItemSize(1, 4000, 3000), 410],
+    ['left', 1, (t) => t.setViewport(844, 390), 864],
+  ])(
+    'keeps a photo pushed past its %s edge when its box changes',
+    (_, side, change, stride) => {
+      const t = makeEngine({
+        index: 1,
+        items: [
+          [4000, 3000],
+          [1000, 4000],
+          [4000, 3000],
+        ],
+      });
+      t.pinch([195, 422], 100, 380, 300);
+      t.settle();
+      const drag: [Point, Point] = [
+        [190 - 180 * side, 300],
+        [190 + 180 * side, 300],
+      ];
+      t.drag(...drag, 300, { release: false });
+      const pushed = () => (1 - t.out().pagerPosition) * side;
+      const before = pushed();
+      expect(before).toBeGreaterThan(0.1);
+      change(t);
+      expect(pushed()).toBeCloseTo(before, 4);
+      const x = t.page().translateX;
+      t.now += 8;
+      t.move([[1, [190 + 170 * side, 300]]]);
+      expect(pushed()).toBeCloseTo(before - 10 / stride, 4);
+      expect(t.page().translateX).toBeCloseTo(x, 3);
+    }
+  );
 
   it('keeps a one-finger zoom going when the photo size arrives', () => {
     const t = makeEngine({ items: [[0, 0]] });
