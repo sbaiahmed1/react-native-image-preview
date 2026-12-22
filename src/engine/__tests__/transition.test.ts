@@ -400,6 +400,51 @@ describe('transitions', () => {
     expect(fit.width * p.scale).toBeCloseTo(120, 0);
   });
 
+  it('keeps the shrink of a cancelled back gesture when the next one starts', () => {
+    const t = makeEngine();
+    const back = (phase: BackPhase, progress = 0) =>
+      t.engine.back(phase, progress, t.now / 1000);
+    back(BackPhase.Start);
+    back(BackPhase.Progress, 0.8);
+    back(BackPhase.Cancel);
+    t.advance(30);
+    const before = t.page().scale;
+    expect(before).toBeLessThan(0.95);
+    back(BackPhase.Start);
+    expect(t.page().scale).toBeCloseTo(before, 5);
+    back(BackPhase.Progress, 0.05);
+    expect(t.page().scale).toBeCloseTo(before, 5);
+    t.advance(600);
+    expect(t.page().scale).toBeCloseTo(0.995, 4);
+    back(BackPhase.Cancel);
+    t.settle();
+    expect(t.page().scale).toBe(1);
+  });
+
+  it('springs back from a back gesture that the next one replaced', () => {
+    const t = makeEngine();
+    t.engine.back(BackPhase.Start, 0, 0);
+    t.engine.back(BackPhase.Progress, 0.8, 0);
+    const before = t.page().scale;
+    t.engine.back(BackPhase.Start, 0, 0);
+    expect(t.page().scale).toBeCloseTo(before, 5);
+    t.settle();
+    expect(t.page().scale).toBe(1);
+  });
+
+  it('keeps the shrink of a back gesture on a photo that a swipe leaves', () => {
+    const t = makeEngine();
+    t.engine.back(BackPhase.Start, 0, 0);
+    t.engine.back(BackPhase.Progress, 0.5, 0);
+    t.drag([300, 422], [100, 422], 150, { release: false });
+    const before = t.page(0);
+    expect(before.scale).toBeCloseTo(0.95, 3);
+    t.up(1, [100, 422]);
+    expect(t.out().currentIndex).toBe(1);
+    expect(t.page(0)).toEqual(before);
+    expect(t.page(1).scale).toBeCloseTo(0.95, 3);
+  });
+
   it('does not animate a size that arrives during a Reduce Motion fade', () => {
     const t = makeEngine();
     t.engine.setReduceMotion(true);

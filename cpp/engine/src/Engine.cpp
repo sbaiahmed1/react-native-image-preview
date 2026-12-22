@@ -278,17 +278,23 @@ void EngineState::stepTransition(double time) {
   }
 }
 
+void EngineState::releaseBack(double time) {
+  backActive = false;
+  backInput = 0;
+  backSpringing = backProgress > 0;
+  backFrom = backProgress;
+  backT0 = time;
+}
+
 void EngineState::stepBack(double time) {
-  if (!backSpringing) return;
-  backT0 = std::min(backT0, time);
-  const double t = time - backT0;
-  if (springAmplitude(backFrom, 0, t, config.transitionSpringResponse, 1) < kSettleUnit) {
-    backProgress = 0;
-    backSpringing = false;
-    backActive = false;
-    return;
+  float left = 0;
+  if (backSpringing) {
+    backT0 = std::min(backT0, time);
+    const double t = time - backT0;
+    backSpringing = springAmplitude(backFrom, 0, t, config.transitionSpringResponse, 1) >= kSettleUnit;
+    if (backSpringing) left = static_cast<float>(springValue(backFrom, 0, t, config.transitionSpringResponse, 1));
   }
-  backProgress = static_cast<float>(springValue(backFrom, 0, t, config.transitionSpringResponse, 1));
+  backProgress = std::max(backInput, left);
 }
 
 void EngineState::onBack(BackPhase backPhase, float progress, double time) {
@@ -296,19 +302,16 @@ void EngineState::onBack(BackPhase backPhase, float progress, double time) {
   if (closing) return;
   switch (backPhase) {
     case BackPhase::Start:
+      if (backActive) releaseBack(time);
       backActive = true;
-      backSpringing = false;
-      backProgress = 0;
       break;
     case BackPhase::Progress:
-      if (backActive) backProgress = std::isfinite(progress) ? std::clamp(progress, 0.0f, 1.0f) : backProgress;
+      if (!backActive || !std::isfinite(progress)) break;
+      backInput = std::clamp(progress, 0.0f, 1.0f);
+      stepBack(time);
       break;
     case BackPhase::Cancel:
-      if (backActive) {
-        backSpringing = true;
-        backFrom = backProgress;
-        backT0 = time;
-      }
+      if (backActive) releaseBack(time);
       break;
     case BackPhase::Commit:
       requestClose(CloseReason::Back, Vec2{0, 0});
@@ -362,6 +365,7 @@ void EngineState::resetForOpen() {
   taps = TapState{};
   backActive = false;
   backSpringing = false;
+  backInput = 0;
   backProgress = 0;
   chrome.reset();
 }
@@ -443,7 +447,7 @@ PageTransform EngineState::gestureTransform(int32_t i) const {
     t.translateY = c.y * (1 - s) + o.y + t.translateY * s;
     t.scale *= s;
   }
-  if (i == currentIndex() && backProgress > 0) {
+  if (backProgress > 0) {
     const float s = static_cast<float>(1 - config.backShrink * backProgress);
     const Vec2 c = dismiss.center();
     t.translateX = c.x * (1 - s) + t.translateX * s;

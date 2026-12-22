@@ -77,6 +77,8 @@ struct EngineState {
   TriggerRect closeTarget{};
   bool landsOnTarget = false;
   bool backActive = false;
+  // What the running back gesture last reported, and what shows: more while a cancelled one still springs back.
+  float backInput = 0;
   float backProgress = 0;
   bool backSpringing = false;
   float backFrom = 0;
@@ -123,6 +125,8 @@ struct EngineState {
   void openFrom(const TriggerRect& trigger, double time);
   void openPlain(double time);
   void onBack(BackPhase phase, float progress, double time);
+  // Ends a back gesture and springs what it shows back to rest.
+  void releaseBack(double time);
   void stepBack(double time);
   void stepTransition(double time);
   void settlePager();
