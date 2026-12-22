@@ -1,4 +1,4 @@
-import { makeEngine } from './harness';
+import { makeEngine, type TestEngine } from './harness';
 import { EventType } from '../types';
 
 describe('double tap and one-finger zoom', () => {
@@ -50,6 +50,38 @@ describe('double tap and one-finger zoom', () => {
     t.advance(60);
     t.drag([195, 422], [195, 522], 300, { release: false });
     expect(t.page().scale).toBeCloseTo(Math.exp(0.8), 1);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['its finger lifts', (t) => t.up(1, [104, 692])],
+    [
+      'its finger lifts before another one',
+      (t) => {
+        t.down(2, [300, 700]);
+        t.up(1, [104, 692]);
+      },
+    ],
+  ])('keeps the tapped point in place when %s', (_, lift) => {
+    const t = makeEngine();
+    const { maxScale } = t.engine.fitInfo(0);
+    // The tapped point is 104.25 points below the top of the photo.
+    const expectInPlace = () => {
+      const { scale, translateX, translateY } = t.page();
+      expect(translateX + 100 * scale).toBeCloseTo(100, 2);
+      expect(translateY + 104.25 * scale).toBeCloseTo(380, 2);
+    };
+    t.tap([100, 380]);
+    t.advance(60);
+    t.down(1, [100, 380]);
+    for (const y of [392, 492, 692]) {
+      t.move([[1, [104, y]]]);
+      expectInPlace();
+    }
+    expect(t.page().scale).toBeGreaterThan(maxScale);
+    lift(t);
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(maxScale, 3);
+    expectInPlace();
   });
 
   it('stops a zoom animation where a touch lands', () => {

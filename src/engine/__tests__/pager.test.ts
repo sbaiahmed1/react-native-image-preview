@@ -156,6 +156,40 @@ describe('pager', () => {
     expect(t.out().currentIndex).toBe(2);
   });
 
+  it.each<[string, boolean, number]>([
+    ['left to right', false, -1],
+    ['right to left', true, 1],
+  ])(
+    'counts the direction of a release from where the finger landed, %s',
+    (_, rtl, forward) => {
+      const swipe = (moves: Array<[ms: number, way: number]>) => {
+        const t = makeEngine({ index: 1, rtl });
+        t.down(1, [195, 422]);
+        let x = 195;
+        for (const [ms, way] of moves) {
+          t.now += ms;
+          x = 195 + way * forward;
+          t.move([[1, [x, 422]]]);
+        }
+        t.up(1, [x, 422]);
+        t.settle();
+        return t.out().currentIndex;
+      };
+      const fallsBackAsItLifts = swipe([
+        [16, 40],
+        [16, 39],
+      ]);
+      expect(fallsBackAsItLifts).toBe(2);
+      const flickedBackToItsStart = swipe([
+        [16, 12],
+        [100, 100],
+        [30, 55],
+        [30, 6],
+      ]);
+      expect(flickedBackToItsStart).toBe(1);
+    }
+  );
+
   it('returns to the start page when a second finger flicks back', () => {
     const t = makeEngine({ index: 2 });
     t.drag([350, 422], [160, 422], 300, { release: false });
@@ -216,6 +250,11 @@ describe('pager', () => {
     t.down(1, [200, 422]);
     t.now += 8;
     t.move([[1, [212, 422]]]);
-    expect(Math.abs(t.out().pagerPosition - shown) * STRIDE).toBeLessThan(13);
+    expect(t.out().pagerPosition).toBeCloseTo(shown, 5);
+    t.now += 8;
+    t.move([[1, [224, 422]]]);
+    const pulled = (shown - t.out().pagerPosition) * STRIDE;
+    expect(pulled).toBeGreaterThan(0);
+    expect(pulled).toBeLessThan(12);
   });
 });

@@ -56,8 +56,12 @@ const DEFAULT_ITEMS: Array<[number, number]> = Array.from({ length: 5 }, () => [
   4000, 3000,
 ]);
 
+/** The longest time between landing and the start of a gesture: more than the release velocity looks back on, far less than a long press. */
+const MAX_LEAD_MS = 100;
+
 export function makeEngine(options: EngineOptions = {}): TestEngine {
-  const engine = new Engine(testModule(), options.platform ?? Platform.IOS);
+  const platform = options.platform ?? Platform.IOS;
+  const engine = new Engine(testModule(), platform);
   live.push(engine);
   if (options.config) engine.setConfig(options.config);
   const width = options.width ?? 390;
@@ -67,7 +71,9 @@ export function makeEngine(options: EngineOptions = {}): TestEngine {
   const items = options.items ?? DEFAULT_ITEMS;
   engine.setItems(items.length, options.index ?? 0);
   items.forEach(([w, h], i) => engine.setItemSize(i, w, h));
-  return new TestEngine(engine, width, height);
+  const slop =
+    options.config?.touchSlop ?? (platform === Platform.Android ? 8 : 10);
+  return new TestEngine(engine, width, height, slop);
 }
 
 function lerp(a: number, b: number, f: number): number {
@@ -83,7 +89,8 @@ export class TestEngine {
   constructor(
     readonly engine: Engine,
     public width: number,
-    public height: number
+    public height: number,
+    private readonly slop: number
   ) {}
 
   /** Runs one frame at the current time and collects its events. */
@@ -149,24 +156,23 @@ export class TestEngine {
     for (const [id, p] of [...this.active.entries()]) this.up(id, p);
   }
 
+  /** Moves one finger between two points. The engine claims it at the first one. */
   drag(
     from: Point,
     to: Point,
     ms: number,
     { release = true, holdMs = 0, id = 1, hz = 120 } = {}
   ): void {
-    this.down(id, from);
-    const steps = Math.max(1, Math.round((ms * hz) / 1000));
-    for (let i = 1; i <= steps; i++) {
-      this.now += ms / steps;
-      const f = i / steps;
-      this.move([[id, [lerp(from[0], to[0], f), lerp(from[1], to[1], f)]]]);
-    }
+    this.follow(
+      (f) => [[id, [lerp(from[0], to[0], f), lerp(from[1], to[1], f)]]],
+      ms,
+      hz
+    );
     if (holdMs > 0) this.advance(holdMs, hz);
     if (release) this.up(id, to);
   }
 
-  /** Pointer 1 sits at center - distance / 2 and pointer 2 at center + distance / 2 on the x axis. */
+  /** Pointer 1 sits at center - distance / 2 and pointer 2 at center + distance / 2 on the x axis. The engine claims them at the first distance. */
   pinch(
     center: Point,
     fromDistance: number,
@@ -179,20 +185,19 @@ export class TestEngine {
     }: { release?: boolean; pan?: Point; hz?: number } = {}
   ): void {
     const [cx, cy] = center;
-    this.down(1, [cx - fromDistance / 2, cy]);
-    this.down(2, [cx + fromDistance / 2, cy]);
-    const steps = Math.max(1, Math.round((ms * hz) / 1000));
-    for (let i = 1; i <= steps; i++) {
-      this.now += ms / steps;
-      const f = i / steps;
-      const d = lerp(fromDistance, toDistance, f);
-      const x = cx + pan[0] * f;
-      const y = cy + pan[1] * f;
-      this.move([
-        [1, [x - d / 2, y]],
-        [2, [x + d / 2, y]],
-      ]);
-    }
+    this.follow(
+      (f) => {
+        const d = lerp(fromDistance, toDistance, f);
+        const x = cx + pan[0] * f;
+        const y = cy + pan[1] * f;
+        return [
+          [1, [x - d / 2, y]],
+          [2, [x + d / 2, y]],
+        ];
+      },
+      ms,
+      hz
+    );
     if (release) this.release();
   }
 
@@ -239,6 +244,34 @@ export class TestEngine {
   eventsOf(type: EventType): EngineEvent[] {
     this.drain();
     return this.events.filter((e) => e.type === type);
+  }
+
+  /** Moves fingers along a path from 0 to 1. They land a little before it, at the same speed, so the engine claims them right at 0. */
+  private follow(
+    path: (f: number) => Array<[number, Point]>,
+    ms: number,
+    hz: number
+  ): void {
+    const start = path(0);
+    const end = path(1);
+    const way = Math.max(
+      ...start.map(([, [x, y]], i) => {
+        const [endX, endY] = end[i]![1];
+        return Math.hypot(endX - x, endY - y);
+      })
+    );
+    // A claim takes more than the slop. Fingers that go nowhere have no lead.
+    const lead = way > 0 ? (this.slop + 1) / way : 0;
+    for (const [id, p] of path(-lead)) this.down(id, p);
+    if (lead > 0) {
+      this.advance(Math.min(MAX_LEAD_MS, ms * lead), hz);
+      this.move(start);
+    }
+    const steps = Math.max(1, Math.round((ms * hz) / 1000));
+    for (let i = 1; i <= steps; i++) {
+      this.now += ms / steps;
+      this.move(path(i / steps));
+    }
   }
 
   private send(phase: PointerPhase, points: Array<[number, Point]>): void {

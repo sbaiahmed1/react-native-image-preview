@@ -117,21 +117,22 @@ void Pager::rebase() {
   dragTravel_ = 0;
 }
 
-void Pager::release(float velocityX, double time) {
+void Pager::release(float velocityX, float lead, double time) {
   if (!dragging_) return;
   dragging_ = false;
   const double forwardVelocity = (rtl_ ? 1 : -1) * velocityX;
+  const double leadPages = stride_ > 0 ? (rtl_ ? 1 : -1) * lead / stride_ : 0;
   const double offset = position_ - base_;
   int32_t target = base_;
   if (std::abs(forwardVelocity) > commitVelocity_) {
     const bool forward = forwardVelocity > 0;
-    const double dragged = raw_ - dragOrigin_;
+    const double dragged = leadPages + raw_ - dragOrigin_;
     const bool reverses = forward ? dragged < 0 : dragged > 0;
     // A fling along the drag moves one page from the base, a fling against it lands on the nearest page its way.
     if (!reverses) {
       target = base_ + (forward ? 1 : -1);
     } else {
-      target = static_cast<int32_t>(forward ? std::ceil(position_) : std::floor(position_));
+      target = static_cast<int32_t>(forward ? std::ceil(leadPages + position_) : std::floor(leadPages + position_));
     }
   } else if (offset > commitFraction_) {
     target = base_ + 1;

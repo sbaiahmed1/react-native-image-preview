@@ -36,7 +36,9 @@ class Zoom {
   void rebasePan(float carriedExcess, PagerSides sides);
   // Follows the finger by delta points from where the pan began. Past an edge on a pager side, the content stays at the edge and the excess is returned for the pager.
   float panBy(Vec2 delta, PagerSides sides);
-  // Ends a pan: glides with velocity and bounces at the edges, or springs back into bounds. When the pager took the excess, the x axis only springs back from a held distance.
+  // Whether the running pan began without room left in a direction where a push goes to the pager.
+  bool beganAtEdge(float direction, PagerSides sides) const;
+  // Ends a pan: glides with velocity and bounces at the edges, or springs back into bounds. When the pager took the release, the x axis only springs back into bounds.
   void endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time);
 
   // Springs scale and translation into bounds around focus, carrying the scale velocity. A scale near fit lands on fit.

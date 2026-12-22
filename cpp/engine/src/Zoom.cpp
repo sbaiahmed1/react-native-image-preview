@@ -251,9 +251,15 @@ float Zoom::panBy(Vec2 delta, PagerSides sides) {
   return excess;
 }
 
+bool Zoom::beganAtEdge(float direction, PagerSides sides) const {
+  double loX, hiX, loY, hiY;
+  bounds(scale_, loX, hiX, loY, hiY);
+  if (direction > 0) return sides.positive && bandedSide_ <= 0 && panRawX_ >= hiX - kSettlePosition;
+  return sides.negative && bandedSide_ >= 0 && panRawX_ <= loX + kSettlePosition;
+}
+
 void Zoom::endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time) {
   panning_ = false;
-  const bool held = heldPast_ != 0;
   heldPast_ = 0;
   const double hi = std::max(1.0, static_cast<double>(info_.maxScale));
   if (scale_ < 1 || scale_ > hi || nearFit()) {
@@ -263,7 +269,7 @@ void Zoom::endPan(Vec2 velocity, bool handedOff, Vec2 focus, double time) {
   stop();
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  if (!handedOff || held) startAxis(xSpring_, tx_, handedOff ? 0 : velocity.x, loX, hiX, time);
+  startAxis(xSpring_, tx_, handedOff ? 0 : velocity.x, loX, hiX, time);
   startAxis(ySpring_, ty_, velocity.y, loY, hiY, time);
 }
 

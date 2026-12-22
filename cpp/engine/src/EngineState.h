@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "Chrome.h"
@@ -13,6 +14,7 @@
 namespace imagepreview {
 
 constexpr int32_t kMaxEvents = 64;
+constexpr double kForever = std::numeric_limits<double>::infinity();
 
 struct Item {
   Size size{0, 0};
@@ -40,12 +42,13 @@ struct TapState {
   Vec2 point{0, 0};
   bool secondTap = false;
   bool multiTouch = false;
-  bool moved = false;
   bool caughtMotion = false;
   bool silent = false;
   bool longPressArmed = false;
   double longPressAt = 0;
   Vec2 downPoint{0, 0};
+  // When the viewer was open, for a touch that began before that. Until then nothing moves with a finger.
+  double heldUntil = -kForever;
 };
 
 struct EngineState {
@@ -89,7 +92,10 @@ struct EngineState {
   // How a zoomed photo leaves while two fingers already zoom the next one.
   PageTransform leaving{-1, 1, 0, 0};
   int32_t driverId = -1;
+  // Where the travel of that finger counts from.
   Vec2 anchor{0, 0};
+  // How far a finger went before its gesture was claimed, since the viewer was open. That moves nothing, but the direction of a release counts it.
+  Vec2 lead{0, 0};
   float panExcess = 0;
   bool zoomCaught = false;
   bool closing = false;
@@ -126,7 +132,7 @@ struct EngineState {
   void setZoomPage(int32_t i);
   PagerSides pagerSides() const;
   void resetForOpen();
-  // Lands the open flight, and starts any gesture from where the fingers are now.
+  // Lands the open flight and sends Opened.
   void landOpening();
   void step(double time);
   void openFrom(const TriggerRect& trigger, double time);
@@ -187,17 +193,19 @@ struct EngineState {
   bool canPinch() const;
   // A point on screen as the current photo's zoom sees it, without a strip or a close drag that moves on its own.
   Vec2 toPhoto(Vec2 point) const;
-  void startPinch(bool fromDown);
+  void startPinch();
   void movePinch(double time);
   // Keeps the photo under the fingers that zoom or pan it while a strip or a close drag still moves below it.
   void followFingers();
   void endPinch(double time);
-  // Follows a finger whose travel counts from a point.
-  void startPan(int32_t id, Vec2 from, bool afterPinch);
+  // Follows a finger from where it is now.
+  void startPan(int32_t id, bool afterPinch);
   // Goes on with a running pinch, pan or one-finger zoom after the layout changed under it.
   void restartZoomGesture();
   void movePan();
   void endPan(Vec2 velocity, Vec2 focus, double time);
+  // Whether the strip takes the release of a pan at a point: the finger ends out past the edge, counted from where it landed.
+  bool pushesStrip(float velocityX, Vec2 point) const;
   void doubleTap(double time);
   void moveOneFingerZoom(double time);
   void requestClose(CloseReason reason, Vec2 velocity);

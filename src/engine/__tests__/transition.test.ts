@@ -1,6 +1,7 @@
-import { makeEngine, THUMBNAIL, type TestEngine } from './harness';
+import { makeEngine, THUMBNAIL, type Point, type TestEngine } from './harness';
 import {
   BackPhase,
+  Claim,
   CloseReason,
   Command,
   EventType,
@@ -107,6 +108,93 @@ describe('transitions', () => {
     expect(t.out().currentIndex).toBe(1);
   });
 
+  it('moves the strip as soon as the flight lands under a swipe', () => {
+    const t = makeEngine();
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(200);
+    t.down(1, [340, 422]);
+    let travel = 0;
+    // 300 points per second.
+    const swipe = () => {
+      travel += 2.5;
+      t.now += 1000 / 120;
+      t.move([[1, [340 - travel, 422]]]);
+    };
+    while (t.out().transitionPhase === TransitionPhase.Opening) swipe();
+    const landed = travel;
+    expect(t.page()).toMatchObject({ scale: 1, translateX: 0 });
+    expect(t.out().pagerPosition).toBe(0);
+    while (t.out().pagerPosition === 0 && travel < landed + 50) swipe();
+    expect(travel - landed).toBe(2.5);
+    expect(t.out().pagerPosition).toBeCloseTo(2.5 / 410, 5);
+  });
+
+  it.each<[string, Point, Point, number | 'closed']>([
+    ['a small move the other way', [20, 0], [-60, -6], 2],
+    ['a long move the other way', [110, 0], [-60, -6], 2],
+    ['a move up or down', [0, 40], [-60, -6], 2],
+    ['a move to the side', [60, 0], [6, 60], 'closed'],
+  ])(
+    'does what a flick says after %s during the opening',
+    (_, before, flick, result) => {
+      const t = makeEngine({ index: 1 });
+      t.engine.openFrom(THUMBNAIL, 0);
+      t.advance(60);
+      let at: Point = [195, 422];
+      t.down(1, at);
+      const go = (way: Point, steps: number) => {
+        for (let i = 0; i < steps; i++) {
+          at = [at[0] + way[0] / steps, at[1] + way[1] / steps];
+          t.now += 16;
+          t.move([[1, at]]);
+        }
+      };
+      go(before, 5);
+      t.advance(500);
+      go(flick, 3);
+      t.up(1, at);
+      const closed = t.eventsOf(EventType.CloseRequested).length > 0;
+      t.settle();
+      expect(closed ? 'closed' : t.out().currentIndex).toBe(result);
+    }
+  );
+
+  it('waits for a real move when a finger that moved during the opening only trembles', () => {
+    const t = makeEngine({ index: 1 });
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(60);
+    t.down(1, [195, 422]);
+    t.now += 50;
+    t.move([[1, [195, 462]]]);
+    t.advance(500);
+    t.move([[1, [196, 464]]]);
+    expect(t.out().claim).toBe(Claim.Undecided);
+    t.now += 16;
+    t.move([[1, [183, 463]]]);
+    expect(t.out().claim).toBe(Claim.Claimed);
+    t.now += 16;
+    t.move([[1, [173, 463]]]);
+    expect(t.out().pagerPosition).toBeCloseTo(1 + 10 / 410, 5);
+  });
+
+  it('turns the page back when a swipe runs into the open viewer and is flicked back', () => {
+    const t = makeEngine({ index: 1 });
+    t.engine.openFrom(THUMBNAIL, 0);
+    t.advance(200);
+    let x = 300;
+    t.down(1, [x, 422]);
+    const go = (step: number) => {
+      x += step;
+      t.now += 8;
+      t.move([[1, [x, 422]]]);
+    };
+    while (t.out().transitionPhase === TransitionPhase.Opening) go(-12);
+    for (let i = 0; i < 8; i++) go(12);
+    t.up(1, [x, 422]);
+    t.settle();
+    expect(t.out().currentIndex).toBe(0);
+  });
+
   it.each<
     [
       string,
@@ -117,19 +205,19 @@ describe('transitions', () => {
   >([
     [
       'a page swipe',
-      30,
+      8,
       (t, d) => t.move([[1, [340 - d, 422]]]),
       (t) => t.screenX(),
     ],
     [
       'a close drag',
-      30,
+      8,
       (t, d) => t.move([[1, [340, 422 + d]]]),
       (t) => t.page().translateY,
     ],
     [
       'a pinch',
-      0.2,
+      0.03,
       (t, d) => {
         t.move([
           [1, [340 + d / 4, 422]],
@@ -184,6 +272,22 @@ describe('transitions', () => {
     t.tap([95, 422]);
     t.advance(400);
     expect(t.page().scale).toBe(1);
+  });
+
+  it('does not count a finger that slid a little during the flight as the first tap of two', () => {
+    const t = makeEngine();
+    t.engine.openFrom(trigger, 0);
+    t.advance(100);
+    t.down(1, [180, 422]);
+    t.now += 50;
+    t.move([[1, [195, 422]]]);
+    t.advance(500);
+    t.up(1, [195, 422]);
+    t.advance(60);
+    t.tap([180, 422]);
+    t.advance(400);
+    expect(t.page().scale).toBe(1);
+    expect(t.eventsOf(EventType.SingleTap)).toHaveLength(1);
   });
 
   it('sends no Opened after CloseRequested when another command follows', () => {

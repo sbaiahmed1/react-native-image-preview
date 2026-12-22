@@ -64,7 +64,7 @@ void EngineState::onDown(const PointerSample& s) {
       dismiss.resume(lastTime);
     } else if (gesture == Gesture::Panning) {
       pager.cancelDrag(lastTime);
-      startPinch(false);
+      startPinch();
     }
     return;
   }
@@ -72,9 +72,9 @@ void EngineState::onDown(const PointerSample& s) {
   gesture = Gesture::Pending;
   gestureSince = s.time;
   taps.multiTouch = false;
-  taps.moved = false;
   taps.downPoint = point;
   taps.secondTap = false;
+  taps.heldUntil = openingFlight() ? kForever : -kForever;
   if (openingFlight()) {
     taps.caughtMotion = true;
     taps.longPressArmed = false;
@@ -97,7 +97,9 @@ void EngineState::onDown(const PointerSample& s) {
 void EngineState::onMove(const PointerSample* samples, int32_t count) {
   for (int32_t i = 0; i < count; i++) pointers.move(samples[i]);
   if (undecided() && nearlyOpen() && pointers.maxTravel() > config.touchSlop) landOpening();
-  if (undecided() && !openingFlight() && pointers.maxTravel() > config.touchSlop) {
+  // A finger that moves while the viewer opens goes on with its last moments. What it did before them is over.
+  if (undecided()) pointers.countFrom(std::min(taps.heldUntil, touchTime - config.velocityWindow));
+  if (undecided() && !openingFlight() && pointers.maxDistance() > config.touchSlop) {
     taps.longPressArmed = false;
     decideClaim();
   }
@@ -158,21 +160,26 @@ Vec2 EngineState::toPhoto(Vec2 p) const {
 
 void EngineState::decideClaim() {
   if (pointers.count() == 2) {
+    // A pinch on the photo that comes in waits until that photo is under the fingers.
     if (canPinch()) {
-      startPinch(true);
-    } else if (zoomableItem()) {
-      // The pinch starts from here once the next photo is under the fingers.
-      pointers.rebase();
-    } else {
+      startPinch();
+    } else if (!zoomableItem()) {
       gesture = Gesture::Passive;
     }
     return;
   }
   const int32_t id = pointers.idAt(0);
+  const Vec2 p = pointers.position(id);
+  const Vec2 from = pointers.origin(id);
+  const bool horizontal = std::abs(p.x - from.x) > std::abs(p.y - from.y);
+  // Nothing moved with the finger before the viewer was open, so a release does not count that part.
+  pointers.countFrom(taps.heldUntil);
+  const Vec2 open = pointers.origin(id);
+  lead = Vec2{p.x - open.x, p.y - open.y};
   if (!pagerAtRest()) {
     // A zoomed photo caught on its way back goes on with the push that moved the strip.
     if (zoom.page() == currentIndex() && zoom.staysZoomed()) {
-      startPan(id, pointers.downPosition(id), false);
+      startPan(id, false);
     } else {
       startPaging(id);
     }
@@ -183,18 +190,15 @@ void EngineState::decideClaim() {
     return;
   }
   if (!zoom.atFit() && zoom.page() == currentIndex()) {
-    startPan(id, pointers.downPosition(id), false);
+    startPan(id, false);
     return;
   }
-  const Vec2 p = pointers.position(id);
-  const Vec2 d = pointers.downPosition(id);
-  const bool horizontal = std::abs(p.x - d.x) > std::abs(p.y - d.y);
   if (taps.secondTap && !horizontal && canZoom()) {
     zoomCaught = false;
     gesture = Gesture::OneFingerZoom;
     driverId = id;
-    anchor = d;
-    zoom.beginPinch(d, kOneFingerBase, false);
+    anchor = p;
+    zoom.beginPinch(taps.downPoint, kOneFingerBase, false);
     moveOneFingerZoom(touchTime);
     return;
   }
@@ -210,7 +214,7 @@ void EngineState::decideClaim() {
 void EngineState::startDismiss(int32_t id) {
   gesture = Gesture::Dismissing;
   driverId = id;
-  anchor = pointers.downPosition(id);
+  anchor = pointers.position(id);
   dismissPage = currentIndex();
   dismiss.begin();
   moveDismiss();
@@ -228,11 +232,12 @@ void EngineState::moveDismiss() {
 void EngineState::startPaging(int32_t id) {
   gesture = Gesture::Paging;
   driverId = id;
-  anchor = pointers.downPosition(id);
+  anchor = pointers.position(id);
   pager.beginDrag();
 }
 
-void EngineState::startPinch(bool fromDown) {
+void EngineState::startPinch() {
+  lead = Vec2{0, 0};
   const int32_t a = pointers.idAt(0);
   const int32_t b = pointers.idAt(1);
   if (zoom.page() != currentIndex()) {
@@ -241,8 +246,8 @@ void EngineState::startPinch(bool fromDown) {
   }
   arriveAt(currentIndex());
   reportIndex();
-  const Vec2 pa = toPhoto(fromDown ? pointers.downPosition(a) : pointers.position(a));
-  const Vec2 pb = toPhoto(fromDown ? pointers.downPosition(b) : pointers.position(b));
+  const Vec2 pa = toPhoto(pointers.position(a));
+  const Vec2 pb = toPhoto(pointers.position(b));
   zoom.beginPinch(midpoint(pa, pb), distance(pa, pb), true);
   zoomCaught = false;
   gesture = Gesture::Pinching;
@@ -271,7 +276,7 @@ void EngineState::followFingers() {
 void EngineState::moveOneFingerZoom(double time) {
   const float dy = pointers.position(driverId).y - anchor.y;
   const double before = zoom.rawScale();
-  zoom.pinchTo(anchor, static_cast<float>(kOneFingerBase * std::exp(dy * config.oneFingerZoomRate)), time);
+  zoom.pinchTo(taps.downPoint, static_cast<float>(kOneFingerBase * std::exp(dy * config.oneFingerZoomRate)), time);
   const double after = zoom.rawScale();
   if (reachedLimit(before, after, zoom.maxScale())) {
     emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(after), 0, 0);
@@ -293,10 +298,10 @@ PagerSides EngineState::pagerSides() const {
   return rtl ? PagerSides{hasNext, hasPrevious} : PagerSides{hasPrevious, hasNext};
 }
 
-void EngineState::startPan(int32_t id, Vec2 from, bool afterPinch) {
+void EngineState::startPan(int32_t id, bool afterPinch) {
   gesture = Gesture::Panning;
   driverId = id;
-  anchor = toPhoto(from);
+  anchor = toPhoto(pointers.position(id));
   panExcess = 0;
   zoomCaught = false;
   dismiss.resume(lastTime);
@@ -311,12 +316,12 @@ void EngineState::startPan(int32_t id, Vec2 from, bool afterPinch) {
 
 void EngineState::restartZoomGesture() {
   if (gesture == Gesture::Panning) {
-    startPan(driverId, pointers.position(driverId), false);
+    startPan(driverId, false);
   } else if (gesture == Gesture::Pinching) {
-    startPinch(false);
+    startPinch();
   } else if (gesture == Gesture::OneFingerZoom) {
     anchor = pointers.position(driverId);
-    zoom.beginPinch(anchor, kOneFingerBase, false);
+    zoom.beginPinch(taps.downPoint, kOneFingerBase, false);
   }
 }
 
@@ -327,10 +332,18 @@ void EngineState::movePan() {
   if (pager.dragging()) pager.dragBy(panExcess);
 }
 
+bool EngineState::pushesStrip(float velocityX, Vec2 point) const {
+  if (panExcess != 0) return panExcess * (panExcess + lead.x) > 0;
+  // A quick flick can end with the move that claimed it, before it moved the strip.
+  const float way = lead.x + toPhoto(point).x - anchor.x;
+  return velocityX * way > 0 && zoom.beganAtEdge(velocityX, pagerSides());
+}
+
 void EngineState::endPan(Vec2 velocity, Vec2 focus, double time) {
-  const bool handedOff = pager.dragging() && panExcess != 0;
+  const bool handedOff = pushesStrip(velocity.x, focus);
   if (handedOff) {
-    pager.release(velocity.x, time);
+    if (!pager.dragging()) pager.beginPush();
+    pager.release(velocity.x, 0, time);
   } else if (pager.dragging()) {
     pager.cancelDrag(time);
   }
@@ -349,7 +362,7 @@ void EngineState::endPinch(double time) {
   }
   gestureSince = time;
   const int32_t id = pointers.idAt(0);
-  startPan(id, pointers.position(id), true);
+  startPan(id, true);
 }
 
 void EngineState::requestClose(CloseReason reason, Vec2 velocity) {
@@ -404,14 +417,14 @@ bool EngineState::interrupt(double time) {
 
 void EngineState::onUp(const PointerSample& s) {
   if (!pointers.tracked(s.id)) return;
-  const bool still = !taps.moved && pointers.maxTravel() < config.tapSlop;
+  const bool still = pointers.maxTravel() <= config.touchSlop;
   const bool tap = gesture == Gesture::Pending && !taps.multiTouch && still;
   releaseVelocity = pointers.release(s, gestureSince);
   if (pointers.count() > 0) {
     if (gesture == Gesture::Pinching) {
       endPinch(s.time);
     } else if (gesture == Gesture::OneFingerZoom && s.id == driverId) {
-      zoom.settle(anchor, 0, s.time);
+      zoom.settle(taps.downPoint, 0, s.time);
       gesture = Gesture::Passive;
     } else if ((gesture == Gesture::Paging || gesture == Gesture::Panning || gesture == Gesture::Dismissing) &&
                s.id == driverId) {
@@ -431,17 +444,17 @@ void EngineState::onUp(const PointerSample& s) {
   if (tap) onTap(s);
   switch (gesture) {
     case Gesture::Paging:
-      pager.release(releaseVelocity.x, s.time);
+      pager.release(releaseVelocity.x, lead.x, s.time);
       break;
     case Gesture::Panning:
       endPan(releaseVelocity, Vec2{s.x, s.y}, s.time);
       break;
     case Gesture::Dismissing:
-      if (dismiss.release(releaseVelocity, s.time)) requestClose(CloseReason::Swipe, releaseVelocity);
+      if (dismiss.release(releaseVelocity, lead, s.time)) requestClose(CloseReason::Swipe, releaseVelocity);
       break;
     case Gesture::Pinching:
     case Gesture::OneFingerZoom:
-      zoom.settle(gesture == Gesture::OneFingerZoom ? anchor : Vec2{s.x, s.y}, 0, s.time);
+      zoom.settle(gesture == Gesture::OneFingerZoom ? taps.downPoint : Vec2{s.x, s.y}, 0, s.time);
       break;
     default:
       break;

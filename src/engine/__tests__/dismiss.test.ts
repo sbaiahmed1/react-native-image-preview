@@ -1,4 +1,4 @@
-import { makeEngine } from './harness';
+import { makeEngine, type TestEngine } from './harness';
 import { EventType, CloseReason, TransitionPhase } from '../types';
 
 describe('swipe to close', () => {
@@ -46,6 +46,42 @@ describe('swipe to close', () => {
     const t = makeEngine();
     t.drag([195, 400], [195, 460], 50);
     expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(1);
+  });
+
+  /** Lands, goes through points along y with one move each, and lifts. */
+  const flick = (t: TestEngine, moves: Array<[ms: number, y: number]>) => {
+    t.down(1, [195, 300]);
+    let last = 300;
+    for (const [ms, y] of moves) {
+      t.now += ms;
+      t.move([[1, [195, y]]]);
+      last = y;
+    }
+    t.up(1, [195, last]);
+  };
+
+  it('flies down after a flick that falls back a point as the finger lifts', () => {
+    const t = makeEngine();
+    flick(t, [
+      [16, 340],
+      [16, 339],
+    ]);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(1);
+    t.settle();
+    expect(t.page().translateY).toBeGreaterThan(844);
+  });
+
+  it('stays open when the drag is flicked back to where the finger landed', () => {
+    const t = makeEngine();
+    flick(t, [
+      [16, 312],
+      [100, 400],
+      [30, 355],
+      [30, 306],
+    ]);
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    t.settle();
+    expect(t.out().dismissProgress).toBe(0);
   });
 
   it('returns to rest on cancel', () => {

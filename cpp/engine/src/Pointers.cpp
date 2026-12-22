@@ -55,6 +55,7 @@ bool PointerTracker::down(const PointerSample& s) {
     p.id = s.id;
     p.order = nextOrder_++;
     p.down = Vec2{s.x, s.y};
+    p.origin = p.down;
     record(p, s);
     return true;
   }
@@ -80,13 +81,6 @@ Vec2 PointerTracker::release(const PointerSample& s, double since) {
 
 void PointerTracker::clear() {
   for (Pointer& p : pointers_) p.active = false;
-}
-
-void PointerTracker::rebase() {
-  for (Pointer& p : pointers_) {
-    p.down = p.last;
-    p.travel = 0;
-  }
 }
 
 int32_t PointerTracker::count() const {
@@ -118,9 +112,29 @@ Vec2 PointerTracker::position(int32_t id) const {
   return p != nullptr ? p->last : Vec2{0, 0};
 }
 
-Vec2 PointerTracker::downPosition(int32_t id) const {
+Vec2 PointerTracker::origin(int32_t id) const {
   const Pointer* p = find(id);
-  return p != nullptr ? p->down : Vec2{0, 0};
+  return p != nullptr ? p->origin : Vec2{0, 0};
+}
+
+void PointerTracker::countFrom(double time) {
+  for (Pointer& p : pointers_) {
+    if (!p.active) continue;
+    for (int32_t i = 0; i < p.size; i++) {
+      const Sample& s = p.history[(p.head + kHistory - 1 - i) % kHistory];
+      if (s.time > time) continue;
+      p.origin = Vec2{s.x, s.y};
+      break;
+    }
+  }
+}
+
+float PointerTracker::maxDistance() const {
+  float distance = 0;
+  for (const Pointer& p : pointers_) {
+    if (p.active) distance = std::max(distance, std::hypot(p.last.x - p.origin.x, p.last.y - p.origin.y));
+  }
+  return distance;
 }
 
 float PointerTracker::maxTravel() const {

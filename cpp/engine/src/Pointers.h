@@ -19,15 +19,18 @@ class PointerTracker {
   // Records the lift, returns the pointer's velocity from samples taken at or after since (0 when the finger paused before lifting, at most 8000 points per second), and forgets it.
   Vec2 release(const PointerSample& sample, double since);
   void clear();
-  // Measures travel from where the active pointers are now.
-  void rebase();
 
   int32_t count() const;
   bool tracked(int32_t id) const;
   // Id of the active pointer at the given order, the earliest down first.
   int32_t idAt(int32_t order) const;
   Vec2 position(int32_t id) const;
-  Vec2 downPosition(int32_t id) const;
+  // Where the way of a pointer counts from: its down point, unless countFrom moved it on.
+  Vec2 origin(int32_t id) const;
+  // Counts the way of every active pointer from where it was at a time. One that went down later keeps its down point.
+  void countFrom(double time);
+  // How far any active pointer is from its origin now.
+  float maxDistance() const;
   // Farthest any active pointer has moved from its down point.
   float maxTravel() const;
   // Least squares velocity over the window before releaseTime, 0 when the newest sample is stale.
@@ -45,6 +48,7 @@ class PointerTracker {
     int32_t id = 0;
     int64_t order = 0;
     Vec2 down{0, 0};
+    Vec2 origin{0, 0};
     Vec2 last{0, 0};
     float travel = 0;
     Sample history[kHistory]{};

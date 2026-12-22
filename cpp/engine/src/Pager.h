@@ -19,8 +19,8 @@ class Pager {
   void dragBy(float dx);
   // Follows a new finger from the current position, within the same drag.
   void rebase();
-  // Picks the target page from the drag and the finger velocity in points per second, then settles.
-  void release(float velocityX, double time);
+  // Picks the target page from the drag and the finger velocity in points per second, then settles. The direction of the drag also counts lead, the points the finger went before it.
+  void release(float velocityX, float lead, double time);
   // Springs back to the page the drag started from.
   void cancelDrag(double time);
   void goTo(int32_t index, bool animated, double time);

@@ -65,12 +65,16 @@ void Dismiss::dragBy(Vec2 delta) {
 
 void Dismiss::rebase() { dragStart_ = offset_; }
 
-bool Dismiss::release(Vec2 velocity, double time) {
+float Dismiss::outward(Vec2 velocity, Vec2 lead) const {
+  const Vec2 way{lead.x + offset_.x, lead.y + offset_.y};
+  const float d = length(way);
+  return d > 0 ? (velocity.x * way.x + velocity.y * way.y) / d : length(velocity);
+}
+
+bool Dismiss::release(Vec2 velocity, Vec2 lead, double time) {
   if (!dragging_) return false;
   dragging_ = false;
-  const float d = distance();
-  const float outward = d > 0 ? (velocity.x * offset_.x + velocity.y * offset_.y) / d : length(velocity);
-  if (progress() >= 1 || outward > commitVelocity_) return true;
+  if (progress() >= 1 || outward(velocity, lead) > commitVelocity_) return true;
   springing_ = true;
   from_ = offset_;
   v0_ = velocity;
@@ -98,15 +102,14 @@ void Dismiss::resume(double time) {
   cancel(time);
 }
 
-void Dismiss::flyOut(Vec2 velocity, double time) {
+void Dismiss::flyOut(Vec2 velocity, Vec2 lead, double time) {
   dragging_ = false;
   springing_ = false;
   frozen_ = false;
   flying_ = true;
   const float d = distance();
   const float speed = length(velocity);
-  const float outward = d > 0 ? (velocity.x * offset_.x + velocity.y * offset_.y) / d : speed;
-  if (outward > directionVelocity_ && speed > 0) {
+  if (outward(velocity, lead) > directionVelocity_ && speed > 0) {
     flyDirection_ = Vec2{velocity.x / speed, velocity.y / speed};
   } else if (d > 0) {
     flyDirection_ = Vec2{offset_.x / d, offset_.y / d};

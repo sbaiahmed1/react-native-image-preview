@@ -16,8 +16,8 @@ class Dismiss {
   void dragBy(Vec2 delta);
   // Restarts the drag from the current offset, for a new finger taking over.
   void rebase();
-  // Returns true when the release commits the close, otherwise springs back with the velocity.
-  bool release(Vec2 velocity, double time);
+  // Returns true when the release commits the close, otherwise springs back with the velocity. The direction of the drag also counts lead, the way the finger went before it.
+  bool release(Vec2 velocity, Vec2 lead, double time);
   // Springs back to rest without committing.
   void cancel(double time);
   // Freezes a spring back where its last step left it.
@@ -25,7 +25,7 @@ class Dismiss {
   // Continues a frozen spring back.
   void resume(double time);
   // Flies the content out of the viewport along the velocity, or along the drag when the release was slow.
-  void flyOut(Vec2 velocity, double time);
+  void flyOut(Vec2 velocity, Vec2 lead, double time);
   void reset();
   // Ends a fly out where it is.
   void finishFly();
@@ -50,6 +50,9 @@ class Dismiss {
   Vec2 center() const { return Vec2{viewport_.width / 2, viewport_.height / 2}; }
 
  private:
+  // Speed along the drag and the way before it, or the speed itself when the finger went nowhere.
+  float outward(Vec2 velocity, Vec2 lead) const;
+
   double commitFraction_ = 0.25;
   double commitVelocity_ = 1000;
   double directionVelocity_ = 500;

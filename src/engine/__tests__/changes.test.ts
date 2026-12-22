@@ -123,9 +123,7 @@ describe('size and item changes', () => {
     const t = makeEngine({ index: 1 });
     t.pinch([195, 422], 100, 200, 300, { pan: [280, 0] });
     t.advance(16);
-    t.down(1, [100, 422]);
-    t.now += 8;
-    t.move([[1, [140, 422]]]);
+    t.drag([100, 422], [140, 422], 8, { release: false });
     const before = [t.screenX(), t.out().pagerPosition];
     expect(before[1]).toBeLessThan(0.95);
     t.engine.setItems(9, 1);
@@ -470,5 +468,21 @@ describe('size and item changes', () => {
     t.now += 8;
     t.move([[1, [195, 512]]]);
     expect(t.page().scale).toBeCloseTo(before * Math.exp(30 * 0.008), 1);
+  });
+
+  it('keeps a one-finger zoom around the tapped point when the photo size arrives', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.tap([195, 422]);
+    t.advance(60);
+    t.down(1, [195, 422]);
+    t.move([[1, [195, 434]]]);
+    t.move([[1, [195, 494]]]);
+    t.engine.setItemSize(0, 4000, 3000);
+    const before = t.page();
+    const tapped = (422 - before.translateY) / before.scale;
+    t.move([[1, [195, 524]]]);
+    const { scale, translateY } = t.page();
+    expect(scale).toBeGreaterThan(before.scale);
+    expect(translateY + tapped * scale).toBeCloseTo(422, 2);
   });
 });

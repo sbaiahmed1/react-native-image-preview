@@ -109,8 +109,7 @@ void EngineState::emitClosed() {
 
 void EngineState::landOpening() {
   transition.clear();
-  if (pointers.maxTravel() >= config.tapSlop) taps.moved = true;
-  pointers.rebase();
+  taps.heldUntil = std::min(taps.heldUntil, lastTime);
   emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
 }
 
@@ -324,7 +323,7 @@ void EngineState::startClose(double time) {
     const double velocity = span > 0 ? std::max(0.0, (closeVelocity.x * dx + closeVelocity.y * dy) / span) : 0;
     transition.startSpring(TransitionPhase::Closing, from, to, velocity, time);
   } else if (closeReason == CloseReason::Swipe) {
-    dismiss.flyOut(closeVelocity, time);
+    dismiss.flyOut(closeVelocity, lead, time);
   } else {
     Pose to = scaledAround(from, dismiss.center(), kFadeCloseScale);
     to.opacity = 0;

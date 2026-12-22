@@ -22,10 +22,15 @@ describe('pointers', () => {
 
   it('stays a tap inside the slop and claims past it', () => {
     const t = makeEngine();
-    t.drag([195, 422], [200, 422], 50);
+    t.down(1, [195, 422]);
+    t.now += 50;
+    t.move([[1, [205, 422]]]);
+    expect(t.out().claim).toBe(Claim.Undecided);
+    t.up(1, [205, 422]);
     t.advance(300);
     expect(t.eventsOf(EventType.SingleTap)).toHaveLength(1);
-    t.drag([195, 422], [230, 422], 100, { release: false });
+    t.down(1, [195, 422]);
+    t.move([[1, [206, 422]]]);
     expect(t.out().claim).toBe(Claim.Claimed);
   });
 
@@ -155,5 +160,91 @@ describe('pointers', () => {
     t.advance(16);
     t.settle();
     expect(t.out().pagerPosition).toBe(1);
+  });
+});
+
+describe('the start of a gesture', () => {
+  it('starts a swipe where the finger is when it passes the slop', () => {
+    const t = makeEngine({ index: 1 });
+    t.down(1, [200, 400]);
+    t.move([[1, [188, 400]]]);
+    expect(t.out().claim).toBe(Claim.Claimed);
+    expect(t.out().pagerPosition).toBe(1);
+    t.move([[1, [178, 400]]]);
+    expect(t.out().pagerPosition).toBeCloseTo(1 + 10 / 410, 5);
+  });
+
+  it('starts a pinch at the scale the photo has', () => {
+    const t = makeEngine();
+    t.down(1, [145, 422]);
+    t.down(2, [245, 422]);
+    t.move([
+      [1, [133, 422]],
+      [2, [257, 422]],
+    ]);
+    expect(t.out().claim).toBe(Claim.Claimed);
+    expect(t.page().scale).toBe(1);
+    t.move([
+      [1, [120.6, 422]],
+      [2, [269.4, 422]],
+    ]);
+    expect(t.page().scale).toBeCloseTo(1.2, 3);
+  });
+
+  it('starts a close drag without a jump', () => {
+    const t = makeEngine();
+    t.down(1, [195, 300]);
+    t.move([[1, [195, 312]]]);
+    expect(t.page().translateY).toBeCloseTo(275.75, 3);
+    expect(t.out().dismissProgress).toBe(0);
+    t.move([[1, [195, 412]]]);
+    expect(t.out().dismissProgress).toBeCloseTo(100 / 211, 3);
+  });
+
+  it('starts a pan of a zoomed photo without a jump', () => {
+    const t = makeEngine();
+    t.doubleTap([195, 422]);
+    t.settle();
+    const before = t.page();
+    t.down(1, [195, 422]);
+    t.move([[1, [207, 422]]]);
+    expect(t.page().translateX).toBeCloseTo(before.translateX, 3);
+    t.move([[1, [237, 422]]]);
+    expect(t.page().translateX).toBeCloseTo(before.translateX + 30, 3);
+  });
+
+  it('starts a one-finger zoom at the scale the photo has', () => {
+    const t = makeEngine();
+    t.tap([195, 422]);
+    t.advance(100);
+    t.down(1, [195, 422]);
+    t.move([[1, [195, 434]]]);
+    expect(t.page().scale).toBeCloseTo(1, 5);
+    t.move([[1, [195, 534]]]);
+    expect(t.page().scale).toBeCloseTo(Math.exp(0.8), 3);
+  });
+
+  it('starts a waiting pinch as soon as the next photo is under the fingers', () => {
+    const t = makeEngine();
+    t.drag([350, 422], [150, 422], 120);
+    t.down(1, [80, 422]);
+    t.down(2, [120, 422]);
+    t.move([
+      [1, [65, 422]],
+      [2, [135, 422]],
+    ]);
+    expect(t.out().claim).toBe(Claim.Undecided);
+    t.advanceUntil(() => (1 - t.out().pagerPosition) * 410 < 100);
+    t.move([
+      [1, [64, 422]],
+      [2, [136, 422]],
+    ]);
+    expect(t.out().claim).toBe(Claim.Claimed);
+    expect(t.page(1).scale).toBe(1);
+    t.move([
+      [1, [55, 422]],
+      [2, [145, 422]],
+    ]);
+    expect(t.page(1).scale).toBeCloseTo(90 / 72, 3);
   });
 });

@@ -1,4 +1,9 @@
-import { makeEngine, type Point } from './harness';
+import {
+  makeEngine,
+  type EngineOptions,
+  type Point,
+  type TestEngine,
+} from './harness';
 
 const C: Point = [195, 422];
 
@@ -61,13 +66,17 @@ describe('zoomed pan', () => {
       const t = makeEngine({ index: 1 });
       t.pinch(C, 100, 200, 300, { pan: [280 * side, 0] });
       t.advance(16);
-      t.down(1, [195, 422]);
+      t.down(1, [195 - 12 * side, 422]);
       const x = t.screenX();
+      // After this rest, the landing no longer counts in the release velocity.
+      t.advance(100);
       const drag = (by: number) => {
         t.now += 8;
         t.move([[1, [195 + by * side, 422]]]);
         return (1 - t.out().pagerPosition) * 410 * side;
       };
+      expect(Math.abs(drag(0))).toBe(0);
+      expect(t.screenX()).toBeCloseTo(x, 2);
       expect(drag(30)).toBeCloseTo(30, 1);
       expect(t.screenX()).toBeCloseTo(x + 30 * side, 1);
       expect(Math.abs(drag(-20))).toBe(0);
@@ -209,7 +218,10 @@ describe('zoomed pan', () => {
     t.down(1, [100, 422]);
     t.now += 8;
     t.move([[1, [112, 422]]]);
-    expect(t.screenX()).toBeCloseTo(x + 12, 0);
+    expect(t.screenX()).toBeCloseTo(x, 2);
+    t.now += 8;
+    t.move([[1, [124, 422]]]);
+    expect(t.screenX()).toBeCloseTo(x + 12, 2);
   });
 
   it('turns the page when a finger catches the strip and pushes on', () => {
@@ -230,4 +242,228 @@ describe('zoomed pan', () => {
     expect(t.out().currentIndex).toBe(1);
     expect(t.page(0).scale).toBe(1);
   });
+});
+
+describe('a flick on a photo that rests at its edge', () => {
+  // Side 1 is the left edge, where a finger pushes to the right. Side -1 is the right edge.
+  const edges: Array<[string, number]> = [
+    ['left', 1],
+    ['right', -1],
+  ];
+
+  const atEdge = (side: number, options: EngineOptions = {}) => {
+    const t = makeEngine({ index: 1, ...options });
+    t.pinch(C, 100, 200, 300);
+    t.settle();
+    const [from, to] = [195 - 150 * side, 195 + 150 * side];
+    t.drag([from, 422], [to, 422], 200, { holdMs: 100 });
+    t.settle();
+    expect(t.page().translateX).toBeCloseTo(side > 0 ? 0 : -390, 2);
+    return t;
+  };
+
+  /** Lands, goes through points along x with one move each, rests and lifts. */
+  const flick = (
+    t: TestEngine,
+    moves: Array<[ms: number, x: number]>,
+    restMs = 0
+  ) => {
+    t.down(1, [195, 422]);
+    let last = 195;
+    for (const [ms, x] of moves) {
+      t.now += ms;
+      t.move([[1, [x, 422]]]);
+      last = x;
+    }
+    t.advance(restMs);
+    t.up(1, [last, 422]);
+  };
+
+  it.each<[string, string, number, boolean, number]>([
+    ['left', 'left to right', 1, false, 0],
+    ['right', 'left to right', -1, false, 2],
+    ['left', 'right to left', 1, true, 2],
+    ['right', 'right to left', -1, true, 0],
+  ])(
+    'turns the page from its %s edge when the move that claims it is the last, %s',
+    (_, __, side, rtl, page) => {
+      const t = atEdge(side, { rtl });
+      const { translateX } = t.page();
+      flick(t, [[16, 195 + 40 * side]]);
+      expect(t.out().pagerPosition).toBe(1);
+      expect(t.page(1).translateX).toBeCloseTo(translateX, 3);
+      t.settle();
+      expect(t.out().currentIndex).toBe(page);
+      expect(t.out().pagerPosition).toBe(page);
+    }
+  );
+
+  it.each(edges)(
+    'turns the page from its %s edge when the finger falls back a point before it lifts',
+    (_, side) => {
+      const t = atEdge(side);
+      flick(t, [
+        [16, 195 + 40 * side],
+        [16, 195 + 39 * side],
+      ]);
+      t.settle();
+      expect(t.out().currentIndex).toBe(1 - side);
+    }
+  );
+
+  it.each(edges)(
+    'stays at its %s edge when the finger is slow or rests before it lifts',
+    (_, side) => {
+      const t = atEdge(side);
+      const { translateX } = t.page();
+      flick(t, [[80, 195 + 40 * side]]);
+      t.settle();
+      flick(t, [[16, 195 + 40 * side]], 60);
+      t.settle();
+      expect(t.out().pagerPosition).toBe(1);
+      expect(t.page().translateX).toBeCloseTo(translateX, 2);
+    }
+  );
+
+  it.each(edges)('only goes to its %s edge when it had room', (_, side) => {
+    const t = atEdge(side);
+    const { translateX } = t.page();
+    t.drag([195, 422], [195 - 20 * side, 422], 100, { holdMs: 100 });
+    t.settle();
+    expect(t.page().translateX).toBeCloseTo(translateX - 20 * side, 2);
+    flick(t, [[16, 195 + 40 * side]]);
+    t.settle();
+    expect(t.out().pagerPosition).toBe(1);
+    expect(t.page().translateX).toBeCloseTo(translateX, 2);
+  });
+
+  it.each<[string, string, number, number, boolean]>([
+    ['first', 'left to right', 0, 1, false],
+    ['last', 'left to right', 4, -1, false],
+    ['first', 'right to left', 0, -1, true],
+    ['last', 'right to left', 4, 1, true],
+  ])('stays on the %s page, %s', (_, __, index, side, rtl) => {
+    const t = atEdge(side, { index, rtl });
+    const { translateX } = t.page();
+    flick(t, [[16, 195 + 40 * side]]);
+    t.advance(30);
+    expect(t.out().pagerPosition).toBe(index);
+    t.settle();
+    expect(t.out().pagerPosition).toBe(index);
+    expect(t.page().translateX).toBeCloseTo(translateX, 2);
+  });
+
+  it('rests inside the screen after a quick back and forth on a photo with little room', () => {
+    const t = makeEngine();
+    t.pinch(C, 100, 110, 300);
+    t.settle();
+    t.drag([300, 422], [200, 422], 200, { holdMs: 100 });
+    t.settle();
+    expect(t.page().translateX).toBeCloseTo(-39, 1);
+    t.down(1, [195, 422]);
+    t.now += 16;
+    t.move([[1, [135, 426]]]);
+    t.now += 16;
+    t.move([[1, [185, 428]]]);
+    expect(t.page().translateX).toBeGreaterThan(1);
+    t.up(1, [185, 428]);
+    t.settle();
+    expect(t.out().pagerPosition).toBe(0);
+    expect(t.page().translateX).toBeLessThanOrEqual(0.01);
+  });
+
+  it.each(edges)('pans away from its %s edge', (_, side) => {
+    const t = atEdge(side);
+    const { translateX } = t.page();
+    flick(t, [[16, 195 - 40 * side]]);
+    t.settle();
+    expect(t.out().pagerPosition).toBe(1);
+    expect((translateX - t.page().translateX) * side).toBeGreaterThan(50);
+  });
+
+  it.each(edges)(
+    'stays at its %s edge when the finger only takes back its way inside',
+    (_, side) => {
+      const t = atEdge(side);
+      const { translateX } = t.page();
+      flick(t, [
+        [16, 195 - 16 * side],
+        [84, 195 - 60 * side],
+        [30, 195 - 6 * side],
+      ]);
+      t.settle();
+      expect(t.out().pagerPosition).toBe(1);
+      expect(t.page().translateX).toBeCloseTo(translateX, 2);
+    }
+  );
+
+  it.each(edges)(
+    'pans away from its %s edge when the finger turns back after a small push',
+    (_, side) => {
+      const t = atEdge(side);
+      const { translateX } = t.page();
+      flick(t, [
+        [16, 195 - 25 * side],
+        [100, 195 + 35 * side],
+        [30, 195 - 8 * side],
+      ]);
+      t.settle();
+      expect(t.out().pagerPosition).toBe(1);
+      expect((translateX - t.page().translateX) * side).toBeGreaterThan(50);
+    }
+  );
+
+  it.each(edges)(
+    'stays on the rubber band past its %s edge where a pinch left it',
+    (_, side) => {
+      const t = makeEngine({ index: 1 });
+      const pan: Point = [265 * side, 0];
+      t.pinch(C, 100, 200, 300, { release: false, pan });
+      t.up(2, [295 + 265 * side, 422]);
+      t.now += 16;
+      t.move([[1, [95 + 325 * side, 422]]]);
+      t.up(1, [95 + 325 * side, 422]);
+      t.settle();
+      expect(t.out().pagerPosition).toBe(1);
+      expect(t.page().translateX).toBeCloseTo(side > 0 ? 0 : -390, 2);
+    }
+  );
+
+  it.each(edges)(
+    'forgets the way of a finger when a second one touches, %s edge',
+    (_, side) => {
+      const t = atEdge(side);
+      t.down(1, [195, 422]);
+      t.now += 16;
+      t.move([[1, [195 + 40 * side, 422]]]);
+      t.down(2, [195, 700]);
+      t.up(2, [195, 700]);
+      for (const [ms, x] of [
+        [100, 195 + 10 * side],
+        [20, 195 + 35 * side],
+      ] as const) {
+        t.now += ms;
+        t.move([[1, [x, 422]]]);
+      }
+      t.up(1, [195 + 35 * side, 422]);
+      t.settle();
+      expect(t.out().pagerPosition).toBe(1);
+    }
+  );
+
+  it.each(edges)(
+    'glides back to its %s edge when the finger pulled it inside first',
+    (_, side) => {
+      const t = atEdge(side);
+      const { translateX } = t.page();
+      flick(t, [
+        [16, 195 + 20 * side],
+        [100, 195 - 130 * side],
+        [40, 195 - 30 * side],
+      ]);
+      t.settle();
+      expect(t.out().pagerPosition).toBe(1);
+      expect(t.page().translateX).toBeCloseTo(translateX, 2);
+    }
+  );
 });

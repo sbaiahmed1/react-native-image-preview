@@ -50,7 +50,6 @@ function play(seed: number, rtl: boolean): string[] {
   const t = makeEngine({ index: 2, rtl, items: Array(5).fill([4000, 3000]) });
   for (const i of [1, 3]) t.engine.setItemSize(i, 3000, 4000);
   const fingers = new Map<number, Point>();
-  const travel = new Map<number, number>();
   let count = 5;
 
   // Runs an input on a fresh frame, so whatever moves was moved by the input.
@@ -108,7 +107,6 @@ function play(seed: number, rtl: boolean): string[] {
         const id = fingers.has(1) ? 2 : 1;
         if (fingers.has(id)) return;
         fingers.set(id, p);
-        travel.set(id, 0);
         // A touch lands an animation that has less than 4 points left.
         input('down', 9, () => t.down(id, p));
         if (fingers.size === 1 && r() < 0.3) hold(r() * 300);
@@ -118,7 +116,6 @@ function play(seed: number, rtl: boolean): string[] {
       24,
       () => {
         if (fingers.size === 0) return;
-        const claimed = t.out().claim === 1;
         let went = 0;
         for (const [id, [x, y]] of fingers) {
           const to: Point = [
@@ -126,13 +123,10 @@ function play(seed: number, rtl: boolean): string[] {
             min(t.height, max(0, y + (r() - 0.5) * 60)),
           ];
           went = max(went, hypot(to[0] - x, to[1] - y));
-          travel.set(id, travel.get(id)! + hypot(to[0] - x, to[1] - y));
           fingers.set(id, to);
         }
         t.now += 2 + r() * 14;
-        // The first claimed move catches up with the finger.
-        const reach = claimed ? went : max(...travel.values());
-        input('move', reach + 1, () => t.move([...fingers.entries()]));
+        input('move', went + 1, () => t.move([...fingers.entries()]));
       },
     ],
     [
