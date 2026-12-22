@@ -28,6 +28,13 @@ void Chrome::toggle(double time) {
   retarget(time);
 }
 
+void Chrome::forgetTap(double time) {
+  if (!userHidden_) return;
+  userHidden_ = false;
+  zoomHidden_ = zoomed_;
+  retarget(time);
+}
+
 void Chrome::setZoomed(bool zoomed, double time) {
   if (zoomed == zoomed_) return;
   zoomed_ = zoomed;

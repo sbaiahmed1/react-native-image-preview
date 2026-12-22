@@ -165,6 +165,7 @@ struct Config {
   double velocityWindow = 0.08;
   double velocityStaleTime = 0.04;
   double wheelZoomRate = 0.01;
+  bool tapTogglesChrome = true;
 };
 
 Config defaultConfig(Platform platform);

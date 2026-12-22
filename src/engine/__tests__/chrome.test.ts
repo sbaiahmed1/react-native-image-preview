@@ -14,6 +14,88 @@ describe('chrome', () => {
     expect(t.out().chromeVisibility).toBe(1);
   });
 
+  it('leaves the chrome alone on a tap when the option is off', () => {
+    const t = makeEngine({ config: { tapTogglesChrome: 0 } });
+    t.tap([195, 422]);
+    t.advance(600);
+    expect(t.out().chromeVisibility).toBe(1);
+    expect(t.eventsOf(EventType.SingleTap)).toHaveLength(1);
+  });
+
+  it('brings the chrome back when the option goes off after a tap hid it', () => {
+    const t = makeEngine();
+    t.tap([195, 422]);
+    t.advance(600);
+    expect(t.out().chromeVisibility).toBe(0);
+    // No frame runs while nothing moves.
+    t.now += 5000;
+    t.engine.setConfig({ tapTogglesChrome: 0 });
+    expect(t.out().needsFrame).toBe(true);
+    t.frame();
+    expect(t.out().chromeVisibility).toBe(0);
+    t.advance(100);
+    expect(t.out().chromeVisibility).toBeCloseTo(0.5, 1);
+    t.advance(110);
+    expect(t.out().chromeVisibility).toBe(1);
+    t.engine.setConfig({ tapTogglesChrome: 1 });
+    t.advance(300);
+    expect(t.out().chromeVisibility).toBe(1);
+    t.tap([195, 422]);
+    t.advance(600);
+    expect(t.out().chromeVisibility).toBe(0);
+  });
+
+  it.each<[string, boolean, number]>([
+    ['before the zoom', true, 0],
+    ['while zoomed, after another tap showed it', false, 2],
+  ])(
+    'waits for fit with the chrome when the option goes off and a tap hid it %s',
+    (_, before, during) => {
+      const t = makeEngine();
+      const tap = () => {
+        t.tap([195, 422]);
+        t.advance(600);
+      };
+      if (before) tap();
+      t.pinch([195, 422], 100, 150, 300);
+      t.settle();
+      for (let i = 0; i < during; i++) tap();
+      expect(t.out().chromeVisibility).toBe(0);
+      t.engine.setConfig({ tapTogglesChrome: 0 });
+      t.advance(300);
+      expect(t.out().chromeVisibility).toBe(0);
+      t.engine.command(Command.ResetZoom, 0, t.now / 1000);
+      t.settle();
+      expect(t.out().chromeVisibility).toBe(1);
+    }
+  );
+
+  it('leaves the chrome up on a zoomed photo when the option goes off after a tap showed it', () => {
+    const t = makeEngine();
+    t.pinch([195, 422], 100, 150, 300);
+    t.settle();
+    t.tap([195, 422]);
+    t.advance(600);
+    t.engine.setConfig({ tapTogglesChrome: 0 });
+    t.advance(300);
+    expect(t.page().scale).toBeGreaterThan(1.4);
+    expect(t.out().chromeVisibility).toBe(1);
+  });
+
+  it('does not show the chrome again when the option goes off while the viewer closes', () => {
+    const t = makeEngine();
+    t.tap([195, 422]);
+    t.advance(600);
+    t.engine.command(Command.Close, 0, t.now / 1000);
+    t.advance(20);
+    t.engine.setConfig({ tapTogglesChrome: 0 });
+    while (t.frame()) {
+      expect(t.out().chromeVisibility).toBe(0);
+      t.now += 8;
+    }
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
   it('hides while zoomed and returns at fit', () => {
     const t = makeEngine();
     t.pinch([195, 422], 100, 150, 300);

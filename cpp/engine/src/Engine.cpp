@@ -55,6 +55,8 @@ void EngineState::applyConfig() {
   dismiss.configure(config);
   transition.configure(config);
   chrome.configure(config);
+  // No time comes with a config, so the fade starts with the next frame.
+  if (!config.tapTogglesChrome && !closing) chrome.forgetTap(kForever);
   updateLayout();
 }
 
@@ -689,6 +691,7 @@ bool setConfigValue(Config& c, int32_t key, double value) {
       &c.velocityWindow,
       &c.velocityStaleTime,
       &c.wheelZoomRate,
+      nullptr,
   };
   constexpr int32_t count = static_cast<int32_t>(sizeof(fields) / sizeof(fields[0]));
   if (key < 0 || key >= count) return false;
@@ -696,6 +699,8 @@ bool setConfigValue(Config& c, int32_t key, double value) {
     c.swipeToCloseEnabled = value != 0;
   } else if (key == 35) {
     c.pinchToCloseEnabled = value != 0;
+  } else if (key == 39) {
+    c.tapTogglesChrome = value != 0;
   } else {
     *fields[key] = value;
   }
@@ -709,6 +714,7 @@ Engine::~Engine() = default;
 void Engine::setConfig(const Config& config) {
   state_->config = config;
   state_->applyConfig();
+  state_->updateOutput();
 }
 
 const Config& Engine::config() const { return state_->config; }

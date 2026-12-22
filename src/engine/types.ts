@@ -174,6 +174,7 @@ export interface EngineConfig {
   velocityWindow: number;
   velocityStaleTime: number;
   wheelZoomRate: number;
+  tapTogglesChrome: number;
 }
 
 /** Keys follow the field order of the C++ Config struct. */
@@ -217,6 +218,7 @@ export const CONFIG_KEYS: Record<keyof EngineConfig, number> = {
   velocityWindow: 36,
   velocityStaleTime: 37,
   wheelZoomRate: 38,
+  tapTogglesChrome: 39,
 };
 
 export const OUTPUT_SIZE = 112;

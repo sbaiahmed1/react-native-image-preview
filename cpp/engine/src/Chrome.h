@@ -11,6 +11,8 @@ class Chrome {
   void reset();
   // A single tap shows the chrome when it is hidden and hides it when it is shown.
   void toggle(double time);
+  // Forgets a tap that hid the chrome. The zoom and a pinch can still hide it.
+  void forgetTap(double time);
   // Zooming above fit hides the chrome, coming back to fit shows it again unless the user hid it.
   void setZoomed(bool zoomed, double time);
   // A pinch below fit hides the chrome whatever a tap decided, which counts again after it.

@@ -542,7 +542,7 @@ void EngineState::emitSingleTap(double time) {
   const Vec2 p = taps.point;
   const bool inside = p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
   emit(EventType::SingleTap, i, CloseReason::None, inside ? 1 : 0, p.x, p.y);
-  if (zoomableItem()) chrome.toggle(time);
+  if (config.tapTogglesChrome && zoomableItem()) chrome.toggle(time);
 }
 
 }  // namespace imagepreview
