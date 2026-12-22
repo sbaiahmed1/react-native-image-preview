@@ -56,6 +56,7 @@ struct EngineState {
   bool rtl = false;
   bool reduceMotion = false;
   std::vector<Item> items;
+  // The index last reported, or -1 while a page turn runs over a list that changed.
   int32_t settledIndex = 0;
   Output output{};
   Event events[kMaxEvents]{};
@@ -113,6 +114,8 @@ struct EngineState {
   Pose withBack(const Pose& pose) const;
   Pose triggerPose(const TriggerRect& trigger) const;
   bool inputLocked() const;
+  // Whether the fingers are zooming or panning the photo.
+  bool zoomGesture() const;
   bool openingFlight() const;
   // Whether so little of the open flight is left that a finger or a command ends it.
   bool nearlyOpen() const;
@@ -139,6 +142,10 @@ struct EngineState {
   void emitClosed();
   void onViewport(Size size, Insets insets);
   void onItems(int32_t count, int32_t index, bool currentReplaced);
+  // The current photo goes on with what it is doing under its new number.
+  void renumberItems(int32_t count, int32_t index);
+  // Shows another photo at fit, whatever was going on.
+  void replaceItems(int32_t count, int32_t index);
   void onItemSize(int32_t index, Size size);
   void onItemZoomable(int32_t index, bool zoomable);
   // Keeps an open or close flight continuous after the current item's fit box changed from before.

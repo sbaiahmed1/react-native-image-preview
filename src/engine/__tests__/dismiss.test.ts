@@ -82,6 +82,15 @@ describe('swipe to close', () => {
     expect(t.page().scale).toBeLessThan(1);
   });
 
+  it('still ends a swipe close when its photo is replaced', () => {
+    const t = makeEngine();
+    t.drag([195, 400], [195, 460], 50);
+    t.advance(30);
+    t.engine.setItems(5, 0, true);
+    t.settle();
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
   it('returns to rest after a pinch lands during the spring back', () => {
     const t = makeEngine();
     t.drag([195, 300], [195, 400], 300, { holdMs: 100 });

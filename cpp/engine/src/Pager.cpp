@@ -26,13 +26,36 @@ void Pager::setLayout(float stride, int32_t count, bool rtl) {
   stride_ = std::max(0.0f, stride);
   count_ = std::max(0, count);
   rtl_ = rtl;
-  // The finger's travel is another share of a page now, so the drag starts over from the shown position.
-  if (dragging_ && stride_ > 0 && stride_ != before) dragStart_ = raw_ - (rtl_ ? 1 : -1) * dragTravel_ / stride_;
+  // The finger's travel is another share of a page now.
+  if (stride_ != before) reanchor();
   const int32_t last = std::max(0, count_ - 1);
   if (target_ > last) {
     target_ = last;
     jumpToTarget();
   }
+}
+
+void Pager::reindex(int32_t count, int32_t index) {
+  const int32_t by = index - target_;
+  target_ = index;
+  base_ += by;
+  position_ += by;
+  raw_ += by;
+  dragOrigin_ += by;
+  dragStart_ += by;
+  from_ += by;
+  count_ = std::max(0, count);
+  if (position_ <= -1 || position_ >= count_) {
+    jumpToTarget();
+  } else {
+    reanchor();
+  }
+}
+
+void Pager::reanchor() {
+  if (!dragging_ || stride_ <= 0) return;
+  raw_ = rawFromShown(position_);
+  dragStart_ = raw_ - (rtl_ ? 1 : -1) * dragTravel_ / stride_;
 }
 
 double Pager::shown(double raw) const {

@@ -9,6 +9,8 @@ class Pager {
  public:
   void configure(const Config& config);
   void setLayout(float stride, int32_t count, bool rtl);
+  // Renumbers the pages after the list changed: the target page is now at index. A drag or settle goes on, unless no page is left on screen.
+  void reindex(int32_t count, int32_t index);
 
   void beginDrag();
   // Starts a drag that counts from the page at rest, for a zoomed photo pushed past its edge.
@@ -42,6 +44,8 @@ class Pager {
 
  private:
   void settleTo(int32_t target, double velocity, double time);
+  // Goes on with a drag from the shown position, after its pages or their width changed.
+  void reanchor();
   double velocityAt(double time) const;
   double shown(double raw) const;
   double rawFromShown(double shown) const;

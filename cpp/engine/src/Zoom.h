@@ -21,6 +21,8 @@ class Zoom {
   // Puts a running animation on its end value and stops it.
   void jumpToTarget();
   int32_t page() const { return page_; }
+  // The same photo under another number.
+  void renumber(int32_t page) { page_ = page; }
 
   // Starts a pinch with the content point under centroid pinned to the centroid. A pinch beside the content zooms it around its nearest point. Below fit it reports close progress when reportsClose is set.
   void beginPinch(Vec2 centroid, float distance, bool reportsClose);
@@ -28,10 +30,10 @@ class Zoom {
   // Scale change per second over the last moments of the pinch.
   double rawScaleVelocity(double time) const;
 
-  // Starts a pan from the shown state. After a pinch that drifted past an edge, that side rubber bands until the content comes back. Content caught past an edge on a pager side keeps that distance, and only new travel goes to the pager.
+  // Starts a pan from the shown state. Content that a pinch left past an edge stays on a rubber band there until it comes back. Content caught past an edge on a pager side keeps that distance, and only new travel goes to the pager.
   void beginPan(PagerSides sides, bool afterPinch);
-  // Follows a new finger from the shown state, counting the excess the pager holds.
-  void rebasePan(float carriedExcess);
+  // Follows a new finger from the shown state, counting the excess the pager holds. The content takes over excess on a side that has no page any more.
+  void rebasePan(float carriedExcess, PagerSides sides);
   // Follows the finger by delta points from where the pan began. Past an edge on a pager side, the content stays at the edge and the excess is returned for the pager.
   float panBy(Vec2 delta, PagerSides sides);
   // Ends a pan: glides with velocity and bounces at the edges, or springs back into bounds. When the pager took the excess, the x axis only springs back from a held distance.
@@ -135,7 +137,8 @@ class Zoom {
   bool panning_ = false;
   double panRawX_ = 0;
   double panRawY_ = 0;
-  int32_t pinchedPastSide_ = 0;
+  // Side where the content is out on a rubber band, 1 or -1, and how far past an edge a pan holds it.
+  int32_t bandedSide_ = 0;
   double heldPast_ = 0;
 
   Motion scaleSpring_;

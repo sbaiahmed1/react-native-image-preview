@@ -202,18 +202,21 @@ void Zoom::beginPan(PagerSides sides, bool afterPinch) {
   bounds(scale_, loX, hiX, loY, hiY);
   const double past = tx_ > hiX ? tx_ - hiX : tx_ < loX ? tx_ - loX : 0;
   const bool onPagerSide = (past > 0 && sides.positive) || (past < 0 && sides.negative);
-  pinchedPastSide_ = !afterPinch ? 0 : past > 0 ? 1 : past < 0 ? -1 : 0;
+  bandedSide_ = !afterPinch ? 0 : past > 0 ? 1 : past < 0 ? -1 : 0;
   heldPast_ = !afterPinch && onPagerSide ? past : 0;
-  rebasePan(0);
+  rebasePan(0, sides);
 }
 
-void Zoom::rebasePan(float carriedExcess) {
+void Zoom::rebasePan(float carriedExcess, PagerSides sides) {
   stop();
   pinching_ = false;
   panning_ = true;
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
-  panRawX_ = (heldPast_ != 0 ? tx_ : rawAxis(tx_, loX, hiX, viewport_.width)) + carriedExcess;
+  const bool toPager = carriedExcess > 0 ? sides.positive : sides.negative;
+  const double shownX = toPager ? tx_ : tx_ + carriedExcess;
+  panRawX_ = heldPast_ != 0 ? shownX : rawAxis(shownX, loX, hiX, viewport_.width);
+  if (toPager) panRawX_ += carriedExcess;
   panRawY_ = rawAxis(ty_, loY, hiY, viewport_.height);
 }
 
@@ -222,24 +225,26 @@ float Zoom::panBy(Vec2 delta, PagerSides sides) {
   double loX, hiX, loY, hiY;
   bounds(scale_, loX, hiX, loY, hiY);
   const double rawX = panRawX_ + delta.x;
-  const bool cameBack = pinchedPastSide_ > 0 ? rawX <= hiX : rawX >= loX;
-  if (cameBack) pinchedPastSide_ = 0;
+  const bool cameBack = bandedSide_ > 0 ? rawX <= hiX : rawX >= loX;
+  if (cameBack) bandedSide_ = 0;
   // Content held past an edge only comes back.
   if (heldPast_ > 0) heldPast_ = std::clamp(rawX - hiX, 0.0, heldPast_);
   if (heldPast_ < 0) heldPast_ = std::clamp(rawX - loX, heldPast_, 0.0);
   const double high = hiX + std::max(0.0, heldPast_);
   const double low = loX + std::min(0.0, heldPast_);
   float excess = 0;
-  if (rawX > high && sides.positive && pinchedPastSide_ <= 0) {
+  if (rawX > high && sides.positive && bandedSide_ <= 0) {
     tx_ = high;
     excess = static_cast<float>(rawX - high);
-  } else if (rawX < low && sides.negative && pinchedPastSide_ >= 0) {
+  } else if (rawX < low && sides.negative && bandedSide_ >= 0) {
     tx_ = low;
     excess = static_cast<float>(rawX - low);
   } else if (heldPast_ != 0) {
     tx_ = std::clamp(rawX, low, high);
   } else {
     tx_ = shownAxis(rawX, loX, hiX, viewport_.width);
+    // A page that turns up on this side later does not take the pull over.
+    bandedSide_ = rawX > hiX ? 1 : rawX < loX ? -1 : 0;
   }
   ty_ = shownAxis(panRawY_ + delta.y, loY, hiY, viewport_.height);
   return excess;

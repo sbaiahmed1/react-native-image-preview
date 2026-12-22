@@ -256,7 +256,7 @@ void EngineState::startPan(int32_t id, Vec2 from, bool afterPinch) {
   zoom.beginPan(pagerSides(), afterPinch);
   const float pushed = pager.pushed();
   if (pushed != 0) {
-    zoom.rebasePan(pushed);
+    zoom.rebasePan(pushed, pagerSides());
     pager.beginPush();
   }
   movePan();
@@ -378,7 +378,7 @@ void EngineState::onUp(const PointerSample& s) {
       } else if (gesture == Gesture::Dismissing) {
         dismiss.rebase();
       } else {
-        zoom.rebasePan(panExcess);
+        zoom.rebasePan(panExcess, pagerSides());
       }
     }
     return;

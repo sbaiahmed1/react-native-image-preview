@@ -1,5 +1,5 @@
 import { makeEngine, type Point, type TestEngine } from './harness';
-import { EventType } from '../types';
+import { Command, EventType } from '../types';
 
 describe('size and item changes', () => {
   it('keeps the zoom and the center point across a rotation', () => {
@@ -60,6 +60,292 @@ describe('size and item changes', () => {
     expect(t.eventsOf(EventType.IndexChanged)).toEqual([
       expect.objectContaining({ index: 2 }),
     ]);
+  });
+
+  it('keeps a swipe under the finger when photos are added', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([300, 422], [250, 422], 100, { release: false });
+    const before = t.out().pagerPosition;
+    expect(before).toBeGreaterThan(1.1);
+    t.engine.setItems(9, 1);
+    expect(t.out().pagerPosition).toBeCloseTo(before, 5);
+    t.now += 8;
+    t.move([[1, [240, 422]]]);
+    expect(t.out().pagerPosition).toBeCloseTo(before + 10 / 410, 4);
+  });
+
+  it('does not move the strip pulled past the last photo when photos are added', () => {
+    const t = makeEngine({ index: 1, items: Array(2).fill([4000, 3000]) });
+    t.drag([350, 422], [150, 422], 200, { release: false });
+    const before = t.out().pagerPosition;
+    expect(before).toBeGreaterThan(1.1);
+    t.engine.setItems(6, 1);
+    t.now += 8;
+    t.move([[1, [149, 422]]]);
+    expect(t.out().pagerPosition).toBeCloseTo(before + 1 / 410, 4);
+  });
+
+  it('keeps a close drag on its photo when others are added before it', () => {
+    const t = makeEngine({ index: 1 });
+    t.drag([195, 422], [195, 522], 300, { release: false });
+    const before = t.page();
+    expect(before.scale).toBeLessThan(0.95);
+    t.engine.setItems(7, 3);
+    expect(t.page()).toEqual({ ...before, index: 3 });
+  });
+
+  it('ends a cancelled close drag when its photo leaves the list', () => {
+    const t = makeEngine({ index: 2 });
+    t.drag([195, 322], [195, 522], 400, { holdMs: 100 });
+    t.engine.command(Command.Next, 0, t.now / 1000);
+    t.advance(30);
+    expect(t.out().dismissProgress).toBeGreaterThan(0.5);
+    t.engine.setItems(1, 0);
+    expect(t.out().dismissProgress).toBe(0);
+    expect(t.out().backdropOpacity).toBe(1);
+  });
+
+  it('does not move the last photo, zoomed and pulled past its edge, when photos are added', () => {
+    const t = makeEngine({ index: 1, items: Array(2).fill([4000, 3000]) });
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    t.drag([380, 422], [80, 422], 300, { release: false });
+    const before = t.screenX();
+    expect(before).toBeLessThan(-410);
+    t.engine.setItems(6, 1);
+    t.now += 8;
+    t.move([[1, [79, 422]]]);
+    expect(Math.abs(t.screenX() - before)).toBeLessThan(1);
+    expect(t.out().pagerPosition).toBe(1);
+  });
+
+  it('does not move a photo held past its edge and pushed when photos are added', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch([195, 422], 100, 200, 300, { pan: [280, 0] });
+    t.advance(16);
+    t.down(1, [100, 422]);
+    t.now += 8;
+    t.move([[1, [140, 422]]]);
+    const before = [t.screenX(), t.out().pagerPosition];
+    expect(before[1]).toBeLessThan(0.95);
+    t.engine.setItems(9, 1);
+    expect(t.screenX()).toBeCloseTo(before[0]!, 3);
+    expect(t.out().pagerPosition).toBeCloseTo(before[1]!, 5);
+  });
+
+  it('ignores the fingers on a photo that was replaced until they lift', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    t.drag([100, 422], [370, 422], 300, { release: false });
+    t.down(2, [200, 600]);
+    t.engine.setItems(5, 1, true);
+    t.up(1, [370, 422]);
+    t.now += 8;
+    t.move([[2, [230, 600]]]);
+    expect(t.out().pagerPosition).toBe(1);
+    expect(t.page()).toMatchObject({ scale: 1, translateX: 0 });
+    t.release();
+    t.drag([300, 422], [100, 422], 200);
+    t.settle();
+    expect(t.out().currentIndex).toBe(2);
+  });
+
+  it('does not move a zoomed photo when the page it was pulling in leaves the list', () => {
+    const t = makeEngine({ index: 1 });
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    t.drag([380, 422], [100, 422], 300, { release: false });
+    expect(t.out().pagerPosition).toBeGreaterThan(1.1);
+    const before = t.screenX();
+    t.engine.setItems(2, 1);
+    expect(t.screenX()).toBeCloseTo(before, 1);
+    expect(t.out().pagerPosition).toBe(1);
+    t.release();
+    t.settle();
+    expect(t.page().translateX).toBeCloseTo(-390, 1);
+  });
+
+  it('keeps a zoomed photo in place on its way out when the list changes during a close', () => {
+    const t = makeEngine({ index: 2 });
+    t.doubleTap([195, 422]);
+    t.settle();
+    t.engine.command(Command.Next, 0, t.now / 1000);
+    t.advance(50);
+    t.engine.command(Command.Close, 0, t.now / 1000);
+    const before = t.page(2);
+    expect(before.scale).toBeGreaterThan(2);
+    t.engine.setItems(6, 3);
+    expect(t.page(2)).toEqual(before);
+  });
+
+  it.each<[string, number, number, number]>([
+    ['the photo it leaves is removed', 2, 1, 1],
+    ['photos are added in front', 5, 4, 4],
+  ])('reports a page turn once when %s', (_, count, index, landed) => {
+    const t = makeEngine({ index: 1, items: Array(3).fill([4000, 3000]) });
+    t.engine.command(Command.Next, 0, 0);
+    t.advance(60);
+    t.engine.setItems(count, index);
+    expect(t.eventsOf(EventType.IndexChanged)).toHaveLength(0);
+    t.settle();
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: landed }),
+    ]);
+  });
+
+  it.each([5, 9])(
+    'keeps a photo that a pinch left past its edge when the list has %i photos',
+    (count) => {
+      const t = makeEngine({ index: 2 });
+      t.pinch([195, 422], 100, 200, 300, { release: false, pan: [265, 0] });
+      t.up(2, [560, 422]);
+      const before = t.screenX();
+      expect(before).toBeGreaterThan(60);
+      t.engine.setItems(count, 2);
+      expect(t.screenX()).toBeCloseTo(before, 1);
+      for (let i = 1; i <= 15; i++) {
+        t.now += 8;
+        t.move([[1, [360 + i * 10, 422]]]);
+      }
+      expect(t.out().pagerPosition).toBe(2);
+      t.up(1, [510, 422]);
+      t.settle();
+      expect(t.out().currentIndex).toBe(2);
+    }
+  );
+
+  it('sends no zoom event for a photo that left the list', () => {
+    const t = makeEngine({ index: 2, items: Array(3).fill([4000, 3000]) });
+    t.doubleTap([195, 422]);
+    t.settle();
+    t.events.length = 0;
+    t.engine.command(Command.Previous, 0, t.now / 1000);
+    t.advance(50);
+    t.engine.setItems(2, 1);
+    t.settle();
+    expect(t.events.map((event) => [event.type, event.index])).toEqual([
+      [EventType.IndexChanged, 1],
+    ]);
+  });
+
+  it('shows new photos at fit after the list emptied under a pinch', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.pinch([195, 422], 200, 170, 300, { release: false });
+    t.engine.setItems(0, 0);
+    t.release();
+    t.engine.setItems(3, 0);
+    t.settle();
+    expect(t.page().scale).toBe(1);
+    expect(t.out().dismissProgress).toBe(0);
+  });
+
+  it('zooms again after the list emptied during a page turn', () => {
+    const t = makeEngine({ index: 1, items: Array(2).fill([4000, 3000]) });
+    t.engine.command(Command.Previous, 0, 0);
+    t.advance(50);
+    t.engine.setItems(1, 0);
+    t.engine.setItems(0, 0);
+    t.engine.setItems(2, 0);
+    t.settle();
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(2, 2);
+  });
+
+  it('starts a photo at fit when it replaces the one a page turn led to', () => {
+    const t = makeEngine();
+    t.drag([195, 322], [195, 522], 400, { holdMs: 100 });
+    t.engine.command(Command.Next, 0, t.now / 1000);
+    t.advance(30);
+    t.engine.setItems(5, 1, true);
+    expect(t.page()).toMatchObject({ index: 1, scale: 1, translateX: 0 });
+    expect(t.out().dismissProgress).toBe(0);
+  });
+
+  it('opens the photo that a new list points at after a close', () => {
+    const t = makeEngine({
+      index: 1,
+      items: [
+        [4000, 3000],
+        [4000, 2000],
+        [4000, 3000],
+        [3000, 4000],
+      ],
+    });
+    t.engine.command(Command.Close, 0, 0);
+    t.settle();
+    t.engine.setItems(5, 3);
+    t.engine.openWithoutTrigger(t.now / 1000);
+    t.settle();
+    expect(t.out().currentIndex).toBe(3);
+    expect(t.engine.fitInfo(3).fit.height).toBeCloseTo(520, 1);
+  });
+
+  it('finishes a page turn when photos are added during it', () => {
+    const t = makeEngine();
+    t.drag([350, 422], [150, 422], 200);
+    t.advance(50);
+    const before = t.out().pagerPosition;
+    t.engine.setItems(9, t.out().currentIndex);
+    expect(t.out().pagerPosition).toBeCloseTo(before, 5);
+    expect(t.eventsOf(EventType.IndexChanged)).toHaveLength(0);
+    t.settle();
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 1 }),
+    ]);
+  });
+
+  it('zooms the page that arrives when the one it replaces left the list', () => {
+    const t = makeEngine({ index: 1 });
+    t.engine.command(Command.Previous, 0, 0);
+    t.advance(50);
+    t.engine.setItems(1, 0);
+    t.settle();
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(2, 2);
+  });
+
+  it('jumps to its page when every photo on screen left the list', () => {
+    const t = makeEngine({ index: 4 });
+    t.engine.command(Command.GoTo, 0, 0);
+    t.advance(30);
+    t.engine.setItems(2, 0);
+    expect(t.out().pagerPosition).toBe(0);
+    expect(t.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 0 }),
+    ]);
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(2, 2);
+    expect(t.eventsOf(EventType.IndexChanged)).toHaveLength(1);
+  });
+
+  it('stays on a zoomed photo when others are added or removed before it', () => {
+    const t = makeEngine({
+      index: 2,
+      items: [
+        [4000, 3000],
+        [4000, 3000],
+        [3000, 4000],
+        [4000, 3000],
+      ],
+    });
+    t.pinch([195, 422], 100, 200, 300);
+    t.settle();
+    t.drag([200, 422], [170, 422], 100, { release: false });
+    const before = t.page();
+    t.engine.setItems(6, 4);
+    expect(t.page()).toEqual({ ...before, index: 4 });
+    t.engine.setItems(3, 1);
+    expect(t.page()).toEqual({ ...before, index: 1 });
+    t.now += 8;
+    t.move([[1, [160, 422]]]);
+    expect(t.page().translateX).toBeCloseTo(before.translateX - 10, 1);
+    expect(
+      t.eventsOf(EventType.IndexChanged).map((event) => event.index)
+    ).toEqual([4, 1]);
   });
 
   it('keeps a page drag under the finger across a rotation', () => {

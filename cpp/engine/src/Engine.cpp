@@ -59,12 +59,12 @@ void EngineState::applyConfig() {
 void EngineState::updateLayout() {
   pager.setLayout(viewport.width + static_cast<float>(config.pageGap), itemCount(), rtl);
   dismiss.setViewport(viewport);
-  if (zoom.page() != settledIndex) {
-    setZoomPage(settledIndex);
+  if (zoom.page() < 0) {
+    setZoomPage(pager.index());
     return;
   }
   const float pushed = zoom.page() == pager.index() ? pager.pushed() : 0;
-  if (zoom.setLayout(fitFor(settledIndex), viewport, pushed)) restartZoomGesture();
+  if (zoom.setLayout(fitFor(zoom.page()), viewport, pushed)) restartZoomGesture();
 }
 
 int32_t EngineState::itemCount() const { return static_cast<int32_t>(items.size()); }
@@ -207,17 +207,55 @@ void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pin
 void EngineState::onItems(int32_t count, int32_t index, bool currentReplaced) {
   const bool hadItems = itemCount() > 0;
   const Rect before = fitFor(currentIndex()).fit;
-  items.resize(static_cast<size_t>(std::max(count, 0)));
-  const int32_t clamped = itemCount() == 0 ? 0 : std::clamp(index, 0, itemCount() - 1);
-  const bool changed = clamped != settledIndex || currentReplaced;
-  updateLayout();
-  pager.goTo(clamped, false, lastTime);
-  settledIndex = pager.index();
-  if (changed) setZoomPage(settledIndex);
-  dismissPage = settledIndex;
+  const int32_t reported = settledIndex;
+  const bool stillThere = hadItems && !closed && !currentReplaced && index >= 0 && index < count;
+  if (stillThere) {
+    renumberItems(count, index);
+  } else {
+    replaceItems(count, index);
+  }
   reshapeFlight(before);
-  if (changed && hadItems) emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+  const bool changed = settledIndex >= 0 && settledIndex != reported;
+  if (hadItems && (changed || currentReplaced)) {
+    emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
+  }
   updateOutput();
+}
+
+void EngineState::renumberItems(int32_t count, int32_t index) {
+  const int32_t by = index - currentIndex();
+  const bool turning = settledIndex != currentIndex();
+  if (by > 0) items.insert(items.begin(), static_cast<size_t>(by), Item{});
+  if (by < 0) items.erase(items.begin(), items.begin() - by);
+  items.resize(static_cast<size_t>(count));
+  pager.reindex(count, index);
+  dismissPage += by;
+  if (dismissPage < 0 || dismissPage >= count) dismiss.reset();
+  zoom.renumber(zoom.page() + by);
+  if (zoom.page() < 0 || zoom.page() >= count) setZoomPage(index);
+  if (!turning || pagerAtRest()) {
+    settledIndex = index;
+  } else if (by != 0) {
+    // The photo it leaves may be gone, so a page turn is only reported when it lands.
+    settledIndex = -1;
+  }
+  updateLayout();
+  // A push toward a page that left the list goes back to the photo.
+  const PagerSides sides = pagerSides();
+  const bool lost = panExcess > 0 ? !sides.positive : panExcess < 0 && !sides.negative;
+  if (gesture == Gesture::Panning && lost) restartZoomGesture();
+}
+
+void EngineState::replaceItems(int32_t count, int32_t index) {
+  // The photo under the fingers is gone, so they do nothing until they lift.
+  if (gesture == Gesture::Paging || zoomGesture()) gesture = Gesture::Passive;
+  items.resize(static_cast<size_t>(std::max(count, 0)));
+  updateLayout();
+  pager.goTo(index, false, lastTime);
+  settledIndex = pager.index();
+  setZoomPage(settledIndex);
+  dismissPage = settledIndex;
+  if (!dismiss.dragging() && !closing) dismiss.reset();
 }
 
 void EngineState::onItemSize(int32_t index, Size size) {
@@ -245,13 +283,12 @@ void EngineState::onItemZoomable(int32_t index, bool zoomable) {
   if (index < 0 || index >= itemCount()) return;
   items[static_cast<size_t>(index)].zoomable = zoomable;
   if (zoomable || closing || index != zoom.page()) return;
-  const bool zoomGesture =
-      gesture == Gesture::Pinching || gesture == Gesture::Panning || gesture == Gesture::OneFingerZoom;
-  if (zoomGesture) {
+  const bool touched = zoomGesture();
+  if (touched) {
     gesture = Gesture::Passive;
     pager.cancelDrag(lastTime);
   }
-  if (zoom.atFit() && !zoom.animating() && !zoomGesture) return;
+  if (zoom.atFit() && !zoom.animating() && !touched) return;
   setZoomPage(index);
   emit(EventType::ZoomSettled, index, CloseReason::None, 1, 0, 0);
   updateOutput();
@@ -362,6 +399,10 @@ bool EngineState::nearlyOpen() const {
 
 bool EngineState::inputLocked() const {
   return closing || openingFlight();
+}
+
+bool EngineState::zoomGesture() const {
+  return gesture == Gesture::Pinching || gesture == Gesture::Panning || gesture == Gesture::OneFingerZoom;
 }
 
 void EngineState::resetForOpen() {

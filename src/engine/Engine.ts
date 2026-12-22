@@ -68,7 +68,7 @@ export class Engine {
     this.x.ipv_set_reduce_motion(this.h, reduceMotion ? 1 : 0);
   }
 
-  /** currentReplaced says the item at the current index is a different one, so its zoom resets. */
+  /** index says where the item at output().currentIndex is now, and it keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list. */
   setItems(count: number, index: number, currentReplaced = false): void {
     this.x.ipv_set_items(this.h, count, index, currentReplaced ? 1 : 0);
   }

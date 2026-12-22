@@ -188,7 +188,7 @@ class Engine {
   void setViewport(Size size, Insets insets);
   void setLayoutDirection(bool rtl);
   void setReduceMotion(bool reduceMotion);
-  // currentReplaced says the item at the current index is a different one, so its zoom resets and IndexChanged fires.
+  // index says where the item at output().currentIndex is now, which during a page turn is the page it turns to. That item keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list: the strip jumps to index, at fit, and IndexChanged fires. After Closed, index is the item to open next.
   void setItems(int32_t count, int32_t index, bool currentReplaced = false);
   void setItemSize(int32_t index, Size size);
   void setItemZoomable(int32_t index, bool zoomable);
