@@ -185,7 +185,7 @@ class Engine {
   void setConfig(const Config& config);
   const Config& config() const;
 
-  // Insets are stored for the shells and not used by the engine yet.
+  // Insets are stored for the shells and not used by the engine yet, so a call with the same size leaves everything running.
   void setViewport(Size size, Insets insets);
   void setLayoutDirection(bool rtl);
   void setReduceMotion(bool reduceMotion);

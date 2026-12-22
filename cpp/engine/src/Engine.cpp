@@ -130,8 +130,10 @@ void EngineState::finishClose() {
 }
 
 void EngineState::onViewport(Size size, Insets newInsets) {
-  viewport = size;
   insets = newInsets;
+  // Hiding a bar changes only the insets, and nothing here depends on them.
+  if (size.width == viewport.width && size.height == viewport.height) return;
+  viewport = size;
   if (pager.animating()) {
     pager.jumpToTarget();
     settlePager();

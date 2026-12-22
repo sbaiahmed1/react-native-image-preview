@@ -648,22 +648,6 @@ describe('pinch', () => {
     ]);
   });
 
-  it('keeps the photo under the fingers when a resize snaps the strip home', () => {
-    const t = makeEngine({ index: 1 });
-    t.pinch(C, 100, 200, 300);
-    t.settle();
-    t.drag([60, 422], [355, 422], 300, { holdMs: 60 });
-    t.advance(30);
-    t.pinch(C, 100, 130, 40, { release: false });
-    const before = t.screenX();
-    expect(t.out().pagerPosition).toBeLessThan(0.98);
-    t.setViewport(390, 844);
-    expect(t.out().pagerPosition).toBe(1);
-    expect(t.screenX()).toBeCloseTo(before, 1);
-    t.frame();
-    expect(t.screenX()).toBeCloseTo(before, 1);
-  });
-
   it('turns the strip loose for a pinch after a long press', () => {
     const t = makeEngine({ index: 1 });
     t.drag([350, 422], [150, 422], 120);

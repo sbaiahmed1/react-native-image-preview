@@ -1,5 +1,5 @@
-import { makeEngine, type Point, type TestEngine } from './harness';
-import { Command, EventType } from '../types';
+import { makeEngine, THUMBNAIL, type Point, type TestEngine } from './harness';
+import { BackPhase, Claim, Command, EventType } from '../types';
 
 describe('size and item changes', () => {
   it('keeps the zoom and the center point across a rotation', () => {
@@ -31,7 +31,7 @@ describe('size and item changes', () => {
     expect(t.out().pagerPosition).toBe(1);
   });
 
-  it('ends a glide where it was going when the screen size is set again', () => {
+  it('ends a glide where it was going when the screen changes its size', () => {
     const glide = () => {
       const t = makeEngine();
       t.pinch([195, 422], 100, 200, 300);
@@ -42,11 +42,88 @@ describe('size and item changes', () => {
     };
     const whole = glide();
     whole.settle();
+    whole.engine.setViewport(400, 844);
     const cut = glide();
     const before = cut.page().translateX;
-    cut.engine.setViewport(390, 844);
+    cut.engine.setViewport(400, 844);
     expect(cut.page().translateX).toBeCloseTo(whole.page().translateX, 2);
     expect(cut.page().translateX).toBeLessThan(before - 50);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['a page turn', (t) => t.engine.command(Command.Next, 0, 0)],
+    ['a zoom', (t) => t.doubleTap([195, 422])],
+    [
+      'a glide',
+      (t) => {
+        t.pinch([195, 422], 100, 200, 300);
+        t.settle();
+        t.drag([205, 422], [185, 422], 100);
+      },
+    ],
+    [
+      'the way back from a close drag',
+      (t) => t.drag([195, 322], [195, 472], 300, { holdMs: 100 }),
+    ],
+    [
+      'the way back from a pinch below fit',
+      (t) => t.pinch([195, 422], 200, 170, 200),
+    ],
+    [
+      'the way back from a back gesture',
+      (t) => {
+        t.engine.back(BackPhase.Start, 0, 0);
+        t.engine.back(BackPhase.Progress, 0.8, 0);
+        t.engine.back(BackPhase.Cancel, 0, 0);
+      },
+    ],
+    ['the opening', (t) => t.engine.openFrom(THUMBNAIL, 0)],
+    [
+      'a close onto a thumbnail',
+      (t) => {
+        t.engine.command(Command.Close, 0, 0);
+        t.engine.setCloseTarget(THUMBNAIL);
+      },
+    ],
+    ['a close that flies out', (t) => t.drag([195, 400], [195, 460], 50)],
+    ['a swipe', (t) => t.drag([300, 422], [200, 422], 200, { release: false })],
+    [
+      'a close drag',
+      (t) => t.drag([195, 322], [195, 402], 200, { release: false }),
+    ],
+    [
+      'a pinch over a moving strip',
+      (t) => {
+        t.pinch([195, 422], 100, 200, 300);
+        t.settle();
+        t.drag([60, 422], [355, 422], 300, { holdMs: 60 });
+        t.advance(30);
+        t.pinch([195, 422], 100, 130, 40, { release: false });
+      },
+    ],
+  ])('goes on with %s when only the safe area changes', (_, start) => {
+    const play = (safeAreaChanges: boolean) => {
+      const t = makeEngine({ index: 1 });
+      start(t);
+      t.advance(40);
+      expect(t.out().needsFrame || t.out().claim === Claim.Claimed).toBe(true);
+      if (safeAreaChanges) {
+        const insets = { top: 59, left: 0, bottom: 34, right: 0 };
+        t.engine.setViewport(390, 844, insets);
+      }
+      const seen = [t.out()];
+      const look = (frames: number) => {
+        for (let i = 0; i < frames; i++) {
+          t.advance(1000 / 120);
+          seen.push(t.out());
+        }
+      };
+      look(12);
+      t.release();
+      look(120);
+      return { seen, events: t.events };
+    };
+    expect(play(true)).toEqual(play(false));
   });
 
   it('finishes a committed close at once', () => {
