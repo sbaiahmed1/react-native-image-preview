@@ -131,7 +131,12 @@ void Zoom::beginPinch(Vec2 centroid, float distance, bool reportsClose) {
   pinchStartRaw_ = rawFromShown(scale_);
   raw_ = pinchStartRaw_;
   pinchStartDistance_ = std::max(1.0f, distance);
-  pinchContentPoint_ = Vec2{static_cast<float>((centroid.x - tx_) / scale_), static_cast<float>((centroid.y - ty_) / scale_)};
+  const double x = (centroid.x - tx_) / scale_;
+  const double y = (centroid.y - ty_) / scale_;
+  pinchX_ = std::clamp(x, 0.0, static_cast<double>(info_.fit.width));
+  pinchY_ = std::clamp(y, 0.0, static_cast<double>(info_.fit.height));
+  pinchGapX_ = (x - pinchX_) * scale_;
+  pinchGapY_ = (y - pinchY_) * scale_;
   historyHead_ = 0;
   historySize_ = 0;
 }
@@ -140,8 +145,13 @@ void Zoom::pinchTo(Vec2 centroid, float distance, double time) {
   if (!pinching_) return;
   raw_ = std::max(1e-3, pinchStartRaw_ * std::max(1.0f, distance) / pinchStartDistance_);
   scale_ = shownScale(raw_);
-  tx_ = centroid.x - pinchContentPoint_.x * scale_;
-  ty_ = centroid.y - pinchContentPoint_.y * scale_;
+  double loX, hiX, loY, hiY;
+  bounds(scale_, loX, hiX, loY, hiY);
+  const double reachX = rubberBandReach(viewport_.width);
+  const double reachY = rubberBandReach(viewport_.height);
+  // Content this far out is off screen, and the pan that follows can hold it no further.
+  tx_ = std::clamp(centroid.x - pinchGapX_ - pinchX_ * scale_, loX - reachX, hiX + reachX);
+  ty_ = std::clamp(centroid.y - pinchGapY_ - pinchY_ * scale_, loY - reachY, hiY + reachY);
   const bool increases = historySize_ == 0 || time > historyTime_[(historyHead_ + kHistory - 1) % kHistory];
   if (increases && std::isfinite(time)) {
     historyTime_[historyHead_] = time;

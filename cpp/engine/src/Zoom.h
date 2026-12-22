@@ -22,7 +22,7 @@ class Zoom {
   void jumpToTarget();
   int32_t page() const { return page_; }
 
-  // Starts a pinch with the content point under centroid pinned to the centroid. Below fit it reports close progress when reportsClose is set.
+  // Starts a pinch with the content point under centroid pinned to the centroid. A pinch beside the content zooms it around its nearest point. Below fit it reports close progress when reportsClose is set.
   void beginPinch(Vec2 centroid, float distance, bool reportsClose);
   void pinchTo(Vec2 centroid, float distance, double time);
   // Scale change per second over the last moments of the pinch.
@@ -117,7 +117,10 @@ class Zoom {
   bool reportsClose_ = true;
   double pinchStartRaw_ = 1;
   double pinchStartDistance_ = 1;
-  Vec2 pinchContentPoint_{0, 0};
+  double pinchX_ = 0;
+  double pinchY_ = 0;
+  double pinchGapX_ = 0;
+  double pinchGapY_ = 0;
   static constexpr int32_t kHistory = 32;
   double historyTime_[kHistory]{};
   double historyRaw_[kHistory]{};

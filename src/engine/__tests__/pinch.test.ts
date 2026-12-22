@@ -122,6 +122,48 @@ describe('pinch', () => {
     expect(t.out().pagerPosition).toBeLessThan(0.9);
   });
 
+  // A wide photo in a tall viewport has room below it, a tall photo in a wide one has room on its right.
+  const room = {
+    'below': () => {
+      const t = makeEngine();
+      const edge = () => t.page().translateY + 292.5 * t.page().scale;
+      return { t, edge, at: (along: number): Point => [195, along] };
+    },
+    'to the right of': () => {
+      const items: Array<[number, number]> = [[3000, 4000]];
+      const t = makeEngine({ width: 844, height: 390, items });
+      const edge = () => t.page().translateX + 292.5 * t.page().scale;
+      return { t, edge, at: (along: number): Point => [along, 195] };
+    },
+  };
+
+  it.each(['below', 'to the right of'] as const)(
+    'grows a photo from its nearest edge when the pinch starts %s it',
+    (side) => {
+      const { t, edge, at } = room[side]();
+      expect(edge()).toBeCloseTo(568.25, 1);
+      t.pinch(at(700), 100, 300, 300, { release: false });
+      expect(t.page().scale).toBeCloseTo(3, 1);
+      expect(edge()).toBeCloseTo(568.25, 1);
+    }
+  );
+
+  it.each(['below', 'to the right of'] as const)(
+    'does not move a photo that a pinch from %s it carried off screen when a finger lifts',
+    (side) => {
+      const { t, edge, at } = room[side]();
+      const [px, py] = [at(0)[0] - at(780)[0], at(0)[1] - at(780)[1]];
+      t.pinch(at(800), 100, 380, 400, { release: false, pan: [px, py] });
+      const before = edge();
+      expect(before).toBeLessThan(10);
+      t.up(2, [at(20)[0] + 190, at(20)[1]]);
+      expect(edge()).toBeCloseTo(before, 2);
+      t.release();
+      t.settle();
+      expect(edge()).toBeCloseTo(844, 0);
+    }
+  );
+
   it('closes on a fast pinch in that arrives after a newer frame', () => {
     const t = makeEngine();
     t.now = 200;

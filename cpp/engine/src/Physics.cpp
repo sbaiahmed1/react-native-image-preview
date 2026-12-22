@@ -84,9 +84,11 @@ double rubberBand(double overshoot, double dimension, double constant) {
   return overshoot < 0 ? -magnitude : magnitude;
 }
 
+double rubberBandReach(double dimension) { return std::max(0.0, dimension) * kInverseLimit; }
+
 double inverseRubberBand(double shown, double dimension, double constant) {
   if (dimension <= 0 || constant <= 0 || shown == 0) return 0;
-  const double y = std::min(std::abs(shown), dimension * kInverseLimit);
+  const double y = std::min(std::abs(shown), rubberBandReach(dimension));
   const double x = y * dimension / (constant * (dimension - y));
   return shown < 0 ? -x : x;
 }
