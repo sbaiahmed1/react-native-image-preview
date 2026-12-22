@@ -204,14 +204,20 @@ describe('pager', () => {
     expect(t.out().currentIndex).toBe(2);
   });
 
-  it('moves one page when a second fling starts before the first got going', () => {
-    const t = makeEngine();
-    t.drag([300, 422], [240, 422], 50);
-    t.advance(8);
-    t.drag([300, 422], [240, 422], 50);
-    t.settle();
-    expect(t.out().currentIndex).toBe(1);
-  });
+  it.each([
+    ['forward', 300, 240, 3],
+    ['back', 240, 300, 1],
+  ])(
+    'moves one page %s when a second fling starts before the first got going',
+    (_, from, to, page) => {
+      const t = makeEngine({ index: 2 });
+      t.drag([from, 422], [to, 422], 50);
+      t.advance(8);
+      t.drag([from, 422], [to, 422], 50);
+      t.settle();
+      expect(t.out().currentIndex).toBe(page);
+    }
+  );
 
   it('stays under the finger that catches a jump over several pages', () => {
     const t = makeEngine();

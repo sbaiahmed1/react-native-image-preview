@@ -32,6 +32,22 @@ describe('pinch', () => {
     expect(t.eventsOf(EventType.ZoomLimit).length).toBeGreaterThanOrEqual(1);
   });
 
+  it('springs back to max around the middle of the screen when the system cancels it', () => {
+    const t = makeEngine();
+    // The point of the photo that shows in the middle of the screen.
+    const middle = () => {
+      const { scale, translateX, translateY } = t.page();
+      return { x: (195 - translateX) / scale, y: (422 - translateY) / scale };
+    };
+    t.pinch([120, 380], 50, 400, 400, { release: false });
+    const before = middle();
+    t.cancel();
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(t.engine.fitInfo(0).maxScale, 3);
+    expect(middle().x).toBeCloseTo(before.x, 2);
+    expect(middle().y).toBeCloseTo(before.y, 2);
+  });
+
   it('springs back to fit above the close scale', () => {
     const t = makeEngine();
     t.pinch(C, 200, 170, 400);

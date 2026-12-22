@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { traced } from './trace';
 import { Engine } from '../Engine';
 import { loadEngineModuleSync, type EngineModule } from '../wasm';
 import {
@@ -23,8 +24,18 @@ export const THUMBNAIL: TriggerRect = {
 };
 
 const WASM_PATH = join(__dirname, '../../../cpp/engine/build/wasm/engine.wasm');
+const TRACES_PATH = join(__dirname, '../../../cpp/engine/build/traces');
+
+/** Test files without a trace. sequences rests on limits where the last digit decides, so another math library can send an event more or less. budget measures time. */
+const UNTRACED = ['sequences', 'budget'];
+
+const testFile = basename(expect.getState().testPath!, '.test.ts');
+const recording =
+  process.env.ENGINE_TRACES === '1' && !UNTRACED.includes(testFile);
+const trace: string[] = [];
 
 let cachedModule: EngineModule | undefined;
+let recordedModule: EngineModule | undefined;
 const live: Engine[] = [];
 
 /** The engine module, loaded once per test file. */
@@ -34,6 +45,22 @@ export function testModule(): EngineModule {
   }
   return cachedModule;
 }
+
+/** The module of makeEngine. With ENGINE_TRACES=1 it records its calls, and scripts/replay-engine.sh replays them. */
+function engineModule(): EngineModule {
+  if (!recording) return testModule();
+  recordedModule ??= traced(testModule(), (line) => trace.push(line));
+  return recordedModule;
+}
+
+afterAll(() => {
+  if (trace.length === 0) return;
+  mkdirSync(TRACES_PATH, { recursive: true });
+  writeFileSync(
+    join(TRACES_PATH, `${testFile}.trace`),
+    `${trace.join('\n')}\n`
+  );
+});
 
 /** Frees every engine made so far. A test that makes hundreds calls it, because the module has 4 MB. */
 export function freeEngines(): void {
@@ -61,7 +88,7 @@ const MAX_LEAD_MS = 100;
 
 export function makeEngine(options: EngineOptions = {}): TestEngine {
   const platform = options.platform ?? Platform.IOS;
-  const engine = new Engine(testModule(), platform);
+  const engine = new Engine(engineModule(), platform);
   live.push(engine);
   if (options.config) engine.setConfig(options.config);
   const width = options.width ?? 390;

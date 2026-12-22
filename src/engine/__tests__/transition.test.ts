@@ -504,6 +504,19 @@ describe('transitions', () => {
     expect(fit.width * p.scale).toBeCloseTo(120, 0);
   });
 
+  it('keeps a fading photo in the middle when its size arrives while closing', () => {
+    const t = makeEngine({ items: [[0, 0]] });
+    t.engine.command(Command.Close, 0, 0);
+    t.advance(100);
+    t.engine.setItemSize(0, 4000, 3000);
+    t.settle();
+    const { fit } = t.engine.fitInfo(0);
+    const p = t.page();
+    expect(p.scale).toBeCloseTo(0.95, 3);
+    expect(p.translateX + (fit.width * p.scale) / 2).toBeCloseTo(195, 1);
+    expect(p.translateY + (fit.height * p.scale) / 2).toBeCloseTo(422, 1);
+  });
+
   it('keeps the shrink of a cancelled back gesture when the next one starts', () => {
     const t = makeEngine();
     const back = (phase: BackPhase, progress = 0) =>

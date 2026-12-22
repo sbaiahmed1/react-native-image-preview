@@ -31,6 +31,24 @@ describe('size and item changes', () => {
     expect(t.out().pagerPosition).toBe(1);
   });
 
+  it('ends a glide where it was going when the screen size is set again', () => {
+    const glide = () => {
+      const t = makeEngine();
+      t.pinch([195, 422], 100, 200, 300);
+      t.settle();
+      t.drag([205, 422], [185, 422], 100);
+      t.advance(50);
+      return t;
+    };
+    const whole = glide();
+    whole.settle();
+    const cut = glide();
+    const before = cut.page().translateX;
+    cut.engine.setViewport(390, 844);
+    expect(cut.page().translateX).toBeCloseTo(whole.page().translateX, 2);
+    expect(cut.page().translateX).toBeLessThan(before - 50);
+  });
+
   it('finishes a committed close at once', () => {
     const t = makeEngine();
     t.drag([195, 400], [195, 460], 50);
@@ -74,16 +92,23 @@ describe('size and item changes', () => {
     expect(t.out().pagerPosition).toBeCloseTo(before + 10 / 410, 4);
   });
 
-  it('does not move the strip pulled past the last photo when photos are added', () => {
-    const t = makeEngine({ index: 1, items: Array(2).fill([4000, 3000]) });
-    t.drag([350, 422], [150, 422], 200, { release: false });
-    const before = t.out().pagerPosition;
-    expect(before).toBeGreaterThan(1.1);
-    t.engine.setItems(6, 1);
-    t.now += 8;
-    t.move([[1, [149, 422]]]);
-    expect(t.out().pagerPosition).toBeCloseTo(before + 1 / 410, 4);
-  });
+  it.each([
+    ['left to right', false, 350, 150, 149],
+    ['right to left', true, 150, 350, 351],
+  ])(
+    'does not move the strip pulled past the last photo when photos are added, %s',
+    (_, rtl, from, to, next) => {
+      const items = Array(2).fill([4000, 3000]);
+      const t = makeEngine({ index: 1, rtl, items });
+      t.drag([from, 422], [to, 422], 200, { release: false });
+      const before = t.out().pagerPosition;
+      expect(before).toBeGreaterThan(1.1);
+      t.engine.setItems(6, 1);
+      t.now += 8;
+      t.move([[1, [next, 422]]]);
+      expect(t.out().pagerPosition).toBeCloseTo(before + 1 / 410, 4);
+    }
+  );
 
   it('keeps a close drag on its photo when others are added before it', () => {
     const t = makeEngine({ index: 1 });

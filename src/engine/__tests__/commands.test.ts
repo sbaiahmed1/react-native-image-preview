@@ -17,6 +17,22 @@ describe('commands and wheel', () => {
     expect(t.out().currentIndex).toBe(4);
   });
 
+  it('speeds up when Next comes again during a page turn', () => {
+    const t = makeEngine();
+    const step = () => {
+      const before = t.out().pagerPosition;
+      t.advance(8);
+      return t.out().pagerPosition - before;
+    };
+    t.engine.command(Command.Next, 0, now(t));
+    t.advance(42);
+    const speed = step();
+    t.engine.command(Command.Next, 0, now(t));
+    expect(step()).toBeGreaterThan(speed);
+    t.settle();
+    expect(t.out().currentIndex).toBe(2);
+  });
+
   it('zooms in steps and resets', () => {
     const t = makeEngine();
     t.engine.command(Command.ZoomIn, 0, now(t));
@@ -25,6 +41,20 @@ describe('commands and wheel', () => {
     t.engine.command(Command.ResetZoom, 0, now(t));
     t.settle();
     expect(t.page().scale).toBe(1);
+  });
+
+  it('zooms out by the same step, but not below fit', () => {
+    const t = makeEngine();
+    const zoom = (command: Command) => {
+      t.engine.command(command, 0, now(t));
+      t.settle();
+      return t.page().scale;
+    };
+    zoom(Command.ZoomIn);
+    expect(zoom(Command.ZoomIn)).toBeCloseTo(2.25, 3);
+    expect(zoom(Command.ZoomOut)).toBeCloseTo(1.5, 3);
+    expect(zoom(Command.ZoomOut)).toBe(1);
+    expect(zoom(Command.ZoomOut)).toBe(1);
   });
 
   it('closes by command', () => {

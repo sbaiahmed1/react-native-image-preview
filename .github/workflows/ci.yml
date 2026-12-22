@@ -64,7 +64,12 @@ jobs:
         run: yarn engine:check
 
       - name: Run unit tests
+        env:
+          ENGINE_TRACES: 1
         run: yarn test --maxWorkers=2 --coverage
+
+      - name: Replay the tests on a native build of the engine
+        run: yarn engine:replay host
 
   build-library:
     runs-on: ubuntu-latest
