@@ -74,7 +74,7 @@ float Dismiss::outward(Vec2 velocity, Vec2 lead) const {
 bool Dismiss::release(Vec2 velocity, Vec2 lead, double time) {
   if (!dragging_) return false;
   dragging_ = false;
-  if (progress() >= 1 || outward(velocity, lead) > commitVelocity_) return true;
+  if (closes() || outward(velocity, lead) > commitVelocity_) return true;
   springing_ = true;
   from_ = offset_;
   v0_ = velocity;

@@ -107,6 +107,79 @@ describe('swipe to close', () => {
     expect(t.eventsOf(EventType.CloseThreshold)).toHaveLength(2);
   });
 
+  it('reports the commit point at once every time it is passed, and the way back only well inside it', () => {
+    const t = makeEngine();
+    t.drag([195, 300], [195, 400], 200, { release: false });
+    const reportsAt = (distance: number) => {
+      t.now += 8;
+      t.move([[1, [195, 300 + distance]]]);
+      return t.eventsOf(EventType.CloseThreshold).length;
+    };
+    const tremble = (distance: number) => {
+      for (let i = 0; i < 10; i++) {
+        reportsAt(distance - 1);
+        reportsAt(distance + 1);
+      }
+      return t.eventsOf(EventType.CloseThreshold).length;
+    };
+    // A quarter of the 844 points of the screen.
+    expect(reportsAt(210.9)).toBe(0);
+    expect(reportsAt(211)).toBe(1);
+    expect(tremble(211)).toBe(1);
+    expect(reportsAt(207.1)).toBe(1);
+    expect(reportsAt(206.9)).toBe(2);
+    expect(tremble(207)).toBe(2);
+    expect(reportsAt(210.9)).toBe(2);
+    expect(reportsAt(211)).toBe(3);
+    expect(tremble(211)).toBe(3);
+  });
+
+  it('reported the commit point before every release that closes, however the finger wanders around it', () => {
+    let closed = 0;
+    for (let run = 1; run <= 100; run++) {
+      const t = makeEngine();
+      t.drag([195, 200], [195, 350], 100, { release: false });
+      for (let i = 1; i <= 30; i++) {
+        t.now += 8;
+        t.move([[1, [195, 200 + 211 + 6 * Math.sin(i * run * 0.37)]]]);
+      }
+      // A finger that rests has no speed, so only the way decides.
+      t.advance(100);
+      const last = t.eventsOf(EventType.CloseThreshold).at(-1);
+      t.release();
+      if (t.eventsOf(EventType.CloseRequested).length === 0) continue;
+      closed++;
+      expect(last?.value).toBe(1);
+    }
+    expect(closed).toBeGreaterThan(30);
+  });
+
+  it('reports the commit point in the next drag too when the last one let go just inside it', () => {
+    const t = makeEngine();
+    const reports = () => t.eventsOf(EventType.CloseThreshold).length;
+    t.drag([195, 300], [195, 540], 300, { release: false });
+    t.drag([195, 540], [195, 509], 100, { holdMs: 100 });
+    t.settle();
+    expect(t.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    expect(reports()).toBe(1);
+    t.drag([195, 300], [195, 512], 300, { release: false });
+    expect(reports()).toBe(2);
+  });
+
+  it('does not report the commit point for a photo that is caught past it', () => {
+    const t = makeEngine();
+    const reports = () => t.eventsOf(EventType.CloseThreshold).length;
+    t.drag([195, 300], [195, 600], 200, { release: false });
+    t.cancel();
+    t.advance(20);
+    t.drag([195, 500], [195, 501], 20, { release: false });
+    expect(t.out().dismissProgress).toBe(1);
+    expect(reports()).toBe(1);
+    t.move([[1, [195, 350]]]);
+    expect(t.out().dismissProgress).toBeLessThan(0.9);
+    expect(reports()).toBe(2);
+  });
+
   it('hands the drag to a second finger without a jump', () => {
     const t = makeEngine();
     t.drag([195, 422], [195, 522], 300, { release: false });

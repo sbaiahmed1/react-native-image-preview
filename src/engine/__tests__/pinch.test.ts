@@ -431,6 +431,82 @@ describe('pinch', () => {
     expect(t.eventsOf(EventType.CloseThreshold)).toHaveLength(1);
   });
 
+  it('reports the close scale at once every time it is passed, and the way back only well above it', () => {
+    const t = makeEngine();
+    t.pinch(C, 200, 160, 200, { release: false });
+    const zoomTo = pinchTo(t, 200);
+    const reportsAt = (scale: number) => {
+      zoomTo(scale);
+      return t.eventsOf(EventType.CloseThreshold).length;
+    };
+    const tremble = (scale: number) => {
+      for (let i = 0; i < 10; i++) {
+        reportsAt(scale - 0.004);
+        reportsAt(scale + 0.004);
+      }
+      return t.eventsOf(EventType.CloseThreshold).length;
+    };
+    expect(reportsAt(0.751)).toBe(0);
+    expect(reportsAt(0.749)).toBe(1);
+    expect(tremble(0.75)).toBe(1);
+    expect(reportsAt(0.769)).toBe(1);
+    expect(reportsAt(0.771)).toBe(2);
+    expect(tremble(0.77)).toBe(2);
+    expect(reportsAt(0.751)).toBe(2);
+    expect(reportsAt(0.749)).toBe(3);
+    expect(tremble(0.75)).toBe(3);
+  });
+
+  it('reported the close scale before every release that closes, however the fingers wander around it', () => {
+    let closed = 0;
+    for (let run = 1; run <= 100; run++) {
+      const t = makeEngine();
+      t.pinch(C, 200, 160, 100, { release: false });
+      const zoomTo = pinchTo(t, 200);
+      for (let i = 1; i <= 30; i++) {
+        zoomTo(0.75 + 0.03 * Math.sin(i * run * 0.37));
+      }
+      // Fingers that rest have no speed, so only the scale decides.
+      t.advance(100);
+      const last = t.eventsOf(EventType.CloseThreshold).at(-1);
+      t.release();
+      if (t.eventsOf(EventType.CloseRequested).length === 0) continue;
+      closed++;
+      expect(last?.value).toBeLessThan(0.75);
+    }
+    expect(closed).toBeGreaterThan(30);
+  });
+
+  it('reports the close scale in the next pinch too when the last one let go just above it', () => {
+    const t = makeEngine();
+    const reports = () => t.eventsOf(EventType.CloseThreshold).length;
+    t.pinch(C, 200, 140, 200, { release: false });
+    pinchTo(t, 200)(0.76);
+    t.release();
+    t.settle();
+    expect(t.page().scale).toBe(1);
+    expect(reports()).toBe(1);
+    t.pinch(C, 200, 149, 200, { release: false });
+    expect(reports()).toBe(2);
+  });
+
+  it('does not report the close scale for a photo that is caught below it', () => {
+    const t = makeEngine();
+    const reports = () => t.eventsOf(EventType.CloseThreshold).length;
+    t.pinch(C, 200, 120, 200, { release: false });
+    t.cancel();
+    t.advance(16);
+    t.pinch(C, 200, 202, 20, { release: false });
+    expect(t.out().dismissProgress).toBe(1);
+    expect(reports()).toBe(1);
+    t.move([
+      [1, [40, 422]],
+      [2, [350, 422]],
+    ]);
+    expect(t.out().dismissProgress).toBeLessThan(0.9);
+    expect(reports()).toBe(2);
+  });
+
   it('does not move the photo when one finger of a drifting pinch lifts first', () => {
     const t = makeEngine({ index: 1 });
     t.pinch(C, 100, 200, 300, { release: false, pan: [280, 0] });

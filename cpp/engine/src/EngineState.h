@@ -97,6 +97,8 @@ struct EngineState {
   // How far a finger went before its gesture was claimed, since the viewer was open. That moves nothing, but the direction of a release counts it.
   Vec2 lead{0, 0};
   float panExcess = 0;
+  // Whether a pinch or a close drag passed the point where a release closes the viewer, and has not come back from it.
+  bool pastClosePoint = false;
   bool zoomCaught = false;
   bool closing = false;
   bool closed = false;
@@ -211,6 +213,8 @@ struct EngineState {
   void requestClose(CloseReason reason, Vec2 velocity);
   void startDismiss(int32_t id);
   void moveDismiss();
+  // Reports when a gesture passes the close point or comes back from it. closes says whether a release would close now, and back whether the gesture is well away from that again.
+  void trackClosePoint(bool closes, bool back, CloseReason reason, float value);
   void startClose(double time);
   void stepDismiss(double time);
   void emitSingleTap(double time);

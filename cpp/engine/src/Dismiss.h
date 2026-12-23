@@ -36,6 +36,8 @@ class Dismiss {
   float distance() const;
   float commitDistance() const;
   float progress() const;
+  // Whether the photo is far enough out that a release closes the viewer, whatever the speed.
+  bool closes() const { return progress() >= 1; }
   float shrink() const;
   // What a drag of that many points leaves of the backdrop, from 1 to 0.
   float backdrop(float points) const;

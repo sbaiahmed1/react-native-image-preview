@@ -11,12 +11,13 @@ float distance(Vec2 a, Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 Vec2 midpoint(Vec2 a, Vec2 b) { return Vec2{(a.x + b.x) / 2, (a.y + b.y) / 2}; }
 
-bool crossed(double before, double after, double limit) { return (before < limit) != (after < limit); }
-
 // Motion with less than this many points left looks finished, so a touch ends it instead of catching it.
 constexpr float kLandOnTouch = 4;
 // One-finger zoom drives the pinch math with a virtual finger distance around this base.
 constexpr float kOneFingerBase = 1000;
+// How far a scale and a close drag have to come back from the close point to count as back. Fingers that tremble move them by less.
+constexpr double kPinchBack = 0.02;
+constexpr double kDragBack = 4;
 
 }  // namespace
 
@@ -213,16 +214,22 @@ void EngineState::startDismiss(int32_t id) {
   anchor = pointers.position(id);
   dismissPage = currentIndex();
   dismiss.begin();
+  pastClosePoint = dismiss.closes();
   moveDismiss();
 }
 
 void EngineState::moveDismiss() {
   const Vec2 p = pointers.position(driverId);
-  const float before = dismiss.distance();
   dismiss.dragBy(Vec2{p.x - anchor.x, p.y - anchor.y});
-  if (crossed(before, dismiss.distance(), dismiss.commitDistance())) {
-    emit(EventType::CloseThreshold, currentIndex(), CloseReason::Swipe, dismiss.progress(), 0, 0);
-  }
+  const bool back = dismiss.distance() <= dismiss.commitDistance() - kDragBack;
+  trackClosePoint(dismiss.closes(), back, CloseReason::Swipe, dismiss.progress());
+}
+
+void EngineState::trackClosePoint(bool closes, bool back, CloseReason reason, float value) {
+  const bool past = closes || (pastClosePoint && !back);
+  if (past == pastClosePoint) return;
+  pastClosePoint = past;
+  emit(EventType::CloseThreshold, currentIndex(), reason, value, 0, 0);
 }
 
 void EngineState::startPaging(int32_t id) {
@@ -245,6 +252,7 @@ void EngineState::startPinch() {
   const Vec2 pa = toPhoto(pointers.position(a));
   const Vec2 pb = toPhoto(pointers.position(b));
   zoom.beginPinch(midpoint(pa, pb), distance(pa, pb), config.pinchToCloseEnabled);
+  pastClosePoint = zoom.rawScale() < config.pinchCloseScale;
   zoomCaught = false;
   gesture = Gesture::Pinching;
   movePinch(touchTime);
@@ -253,12 +261,12 @@ void EngineState::startPinch() {
 void EngineState::movePinch(double time) {
   const Vec2 pa = toPhoto(pointers.position(pointers.idAt(0)));
   const Vec2 pb = toPhoto(pointers.position(pointers.idAt(1)));
-  const double before = zoom.rawScale();
   const bool passesLimit = zoom.pinchTo(midpoint(pa, pb), distance(pa, pb), time);
-  const double after = zoom.rawScale();
-  if (passesLimit) emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(after), 0, 0);
-  if (config.pinchToCloseEnabled && crossed(before, after, config.pinchCloseScale)) {
-    emit(EventType::CloseThreshold, currentIndex(), CloseReason::Pinch, static_cast<float>(after), 0, 0);
+  const double scale = zoom.rawScale();
+  if (passesLimit) emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(scale), 0, 0);
+  if (config.pinchToCloseEnabled) {
+    const bool back = scale >= config.pinchCloseScale + kPinchBack;
+    trackClosePoint(scale < config.pinchCloseScale, back, CloseReason::Pinch, static_cast<float>(scale));
   }
 }
 
