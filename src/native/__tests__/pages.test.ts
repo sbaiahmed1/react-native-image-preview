@@ -381,6 +381,7 @@ it.each([
   [33, 8, 120, 0],
   [33, 30, 120, 0],
   [50, 8, 60, 8],
+  [33, 8, 60, 8],
 ])(
   'has every page on the screen mounted while a key comes every %d ms, React is %d ms late, and at %d Hz the key is %d ms after a frame',
   (every, late, hz, after) => {

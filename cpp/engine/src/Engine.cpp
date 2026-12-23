@@ -163,6 +163,8 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
   if (pointers.count() > 0) return;
   if (nearlyOpen()) landOpening();
   if (inputLocked()) return;
+  // The strip goes on from where it is now, not from where the last frame drew it.
+  stepPager(lastTime);
   const Vec2 center{viewport.width / 2, viewport.height / 2};
   switch (command) {
     case Command::Next:

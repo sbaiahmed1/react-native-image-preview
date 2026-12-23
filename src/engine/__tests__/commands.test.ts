@@ -280,4 +280,20 @@ describe('commands and wheel', () => {
       expect.objectContaining({ index: 3 }),
     ]);
   });
+
+  it('takes a moving strip up from where it is at the time of the command', () => {
+    const turning = () => {
+      const t = makeEngine();
+      t.engine.command(Command.Next, 0, 0);
+      t.advance(60);
+      t.now += 16;
+      return t;
+    };
+    const alone = turning();
+    alone.frame();
+    const again = turning();
+    again.engine.command(Command.Next, 0, again.now / 1000);
+    const { pagerPosition } = again.out();
+    expect(pagerPosition).toBeCloseTo(alone.out().pagerPosition, 5);
+  });
 });
