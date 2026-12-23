@@ -24,6 +24,7 @@ import {
   type Commit,
   type MountedPage,
   type PageBox,
+  type Position,
   type Rect,
   type ShellFrame,
   type TriggerRect,
@@ -65,6 +66,20 @@ const placeOf = ({ touches }: TestCore, index: number, rect: Rect): Rect => {
     height: rect.height * scale,
   };
 };
+
+/** Where the viewer is, with only its photo on the screen, or with another one that still shows. */
+const at = (
+  index: number,
+  revision: number,
+  settled: boolean,
+  shown = index
+): Position => ({
+  index,
+  revision,
+  settled,
+  firstShown: shown,
+  lastShown: shown,
+});
 
 const middleOf = ({ x, y, width, height }: Rect) => ({
   x: x + width / 2,
@@ -680,14 +695,14 @@ describe('shell frame', () => {
     ['at rest', 0, 1],
     ['during a back gesture', 0.5, 0.95],
   ])(
-    'gives the scale and place of the photo a jump goes to before the strip is there, %s',
+    'gives the scale and place of the photo the strip goes to before it is there, %s',
     (_, back, scale) => {
       const core = makeCore();
       core.zoomTo(2);
       const seconds = secondsOf(core);
       core.engine.back(BackPhase.Start, 0, seconds);
       core.engine.back(BackPhase.Progress, back, seconds);
-      core.engine.command(Command.GoTo, 4, seconds);
+      for (let i = 0; i < 4; i++) core.engine.command(Command.Next, 0, seconds);
       const frame = core.frame();
       expect(frame.currentIndex).toBe(4);
       expect(() => core.box(4)).toThrow();
@@ -979,35 +994,19 @@ describe('React commits', () => {
 
   it('says where it is when it heads for another photo, takes a revision or comes to rest', () => {
     const core = makeCore({ index: 1 });
-    expect(core.takePosition()).toEqual({
-      index: 1,
-      revision: 1,
-      settled: true,
-    });
+    expect(core.takePosition()).toEqual(at(1, 1, true));
     expect(core.takePosition()).toBeNull();
     core.engine.command(Command.Next, 0, 0);
-    expect(core.takePosition()).toEqual({
-      index: 2,
-      revision: 1,
-      settled: false,
-    });
+    expect(core.takePosition()).toEqual(at(2, 1, false, 1));
     expect(core.takePosition()).toBeNull();
     core.touches.settle();
-    expect(core.takePosition()).toEqual({
-      index: 2,
-      revision: 1,
-      settled: true,
-    });
+    expect(core.takePosition()).toEqual(at(2, 1, true));
     core.edit(6, [
       [101, 1],
       [102, 2],
       [103, 3],
     ]);
-    expect(core.takePosition()).toEqual({
-      index: 2,
-      revision: 2,
-      settled: true,
-    });
+    expect(core.takePosition()).toEqual(at(2, 2, true));
   });
 
   /** Every frame and event of a motion, with something done before each frame. */
@@ -1059,6 +1058,13 @@ describe('React commits', () => {
       ['a page turn', ({ engine }) => engine.command(Command.Next, 0, 0)],
       [
         'a slide over several pages',
+        ({ engine }) => {
+          engine.command(Command.Next, 0, 0);
+          engine.command(Command.Next, 0, 0);
+        },
+      ],
+      [
+        'a slide that leaves a photo out',
         ({ engine }) => engine.command(Command.GoTo, 0, 0),
       ],
       ['a swipe', ({ touches }) => touches.drag([300, 422], [180, 422], 200)],
@@ -1205,7 +1211,7 @@ describe('React commits', () => {
     ['goes on with', { 100: 3, 101: 4, 102: 5, 105: 8 }, 8, true],
     ['ends', { 100: 0, 101: 1, 102: 2, 900: 3, 105: 8 }, 8, false],
   ])(
-    '%s a slide over several pages when photos are added',
+    '%s a slide to a far photo when photos are added',
     (_, indexes, index, goesOn) => {
       const core = makeCore({ count: 6, mounted: [0, 1, 2, 5] });
       core.engine.command(Command.GoTo, 5, 0);
@@ -1218,6 +1224,128 @@ describe('React commits', () => {
       expect(moved).toBeCloseTo(goesOn ? pagerPosition - 5 : 0, 4);
     }
   );
+
+  describe('during a slide between two photos that are far apart', () => {
+    const PAGES = [1, 2, 3, 4, 5, 48, 49, 50, 51, 52];
+
+    /** The pages of the first list, each with its photo at a new index, or gone when that is no number. */
+    const pagesAt = (indexOf: (index: number) => number) =>
+      PAGES.map((i): [id: number, index: number] => [
+        100 + i,
+        indexOf(i),
+      ]).filter(([, index]) => !Number.isNaN(index));
+
+    /** On the way from one of 60 photos to another one, which is still this many points away. */
+    const sliding = (from: number, to: number, left = 200) => {
+      const mounted = PAGES;
+      const core = makeCore({ count: 60, index: from, mounted });
+      core.engine.command(Command.GoTo, to, 0);
+      const away = () => Math.abs(core.box(to).pageX);
+      core.touches.advanceUntil(() => away() < left);
+      return { core, pageX: core.box(to).pageX };
+    };
+
+    const listedIn = ({ pages, pageCount }: ShellFrame) =>
+      pages.slice(0, pageCount).map((page) => page.index);
+
+    it('goes on under the new numbers when photos are added before both', () => {
+      const { core, pageX } = sliding(3, 50);
+      core.edit(
+        65,
+        pagesAt((i) => i + 5)
+      );
+      expect(listedIn(core.frame())).toEqual([8, 55, 56]);
+      expect(core.box(55).pageX).toBeCloseTo(pageX, 3);
+      expect(core.box(8).pageX).toBeCloseTo(pageX - 410, 3);
+      expect(indexesSent(core)).toEqual([]);
+      core.touches.settle();
+      expect(listedIn(core.frame())).toEqual([54, 55, 56]);
+      expect(indexesSent(core)).toEqual([55]);
+    });
+
+    it('ends on its photo when others are added between the two', () => {
+      const { core } = sliding(3, 50);
+      core.edit(
+        65,
+        pagesAt((i) => (i < 10 ? i : i + 5))
+      );
+      expect(core.frame()).toMatchObject({
+        currentIndex: 55,
+        pagerPosition: 55,
+        needsFrame: false,
+      });
+      expect(indexesSent(core)).toEqual([55]);
+    });
+
+    it('goes on when a photo that is left out gets another key', () => {
+      const { core, pageX } = sliding(3, 50);
+      const pages = pagesAt((i) => (i === 49 ? NaN : i));
+      core.edit(60, [...pages, [900, 49]]);
+      expect(core.box(50).pageX).toBe(pageX);
+      expect(core.box(3).pageX).toBeCloseTo(pageX - 410, 3);
+    });
+
+    it.each([
+      ['left to right', false],
+      ['right to left', true],
+    ])(
+      'goes on when that photo was zoomed further than the list is long, %s',
+      (_, rtl) => {
+        const sizes: Array<[number, number]> = [
+          [4000, 3000],
+          [30000, 100],
+        ];
+        const core = makeCore({ count: 4, index: 1, sizes, rtl });
+        const { engine, touches } = core;
+        touches.doubleTap([195, 422]);
+        touches.settle();
+        engine.command(Command.Next, 0, secondsOf(core));
+        touches.advanceUntil(() => Math.abs(core.box(1).pageX) > 390);
+        expect(core.box(1).scaleX * 390).toBeGreaterThan(2 * 4 * 410);
+        engine.command(Command.GoTo, 0, secondsOf(core));
+        touches.advance(20);
+        expect(listedIn(core.frame())).toEqual([0, 2, 3]);
+        const { pageX } = core.box(0);
+        core.edit(4, pagesOf({ 100: 0, 901: 1, 102: 2, 103: 3 }));
+        expect(core.box(0).pageX).toBe(pageX);
+      }
+    );
+
+    it.each([
+      ['before', 3, 50, 50, 40],
+      ['after', 50, 3, 11, 3],
+    ])(
+      'stays under the finger when the photos %s it leave the list and none of them shows',
+      (_, from, to, count, index) => {
+        const { core, pageX } = sliding(from, to, 15);
+        core.touches.down(1, [200, 422]);
+        expect(core.box(to).pageX).toBe(pageX);
+        const moved = index - to;
+        core.edit(
+          count,
+          pagesAt((i) => (i + moved >= 0 && i < to + 8 ? i + moved : NaN))
+        );
+        // Nothing is left out any more, so the list goes on on both sides.
+        expect(listedIn(core.frame())).toEqual([index - 1, index, index + 1]);
+        expect(core.box(index).pageX).toBeCloseTo(pageX, 3);
+        const { pagerPosition } = core.frame();
+        expect(Math.abs(pagerPosition - index)).toBeCloseTo(15 / 410, 1);
+        for (const x of [211, 251]) {
+          core.touches.now += 8;
+          core.touches.move([[1, [x, 422]]]);
+        }
+        expect(core.box(index).pageX).toBeCloseTo(pageX + 40, 3);
+        core.touches.advance(100);
+        core.touches.release();
+        core.touches.settle();
+        expect(core.frame()).toMatchObject({
+          currentIndex: index,
+          pagerPosition: index,
+        });
+        expect(indexesSent(core)).toEqual([index]);
+      }
+    );
+  });
 
   describe('while its photo is not mounted', () => {
     /** At photo 7 with 0 to 4 mounted, or at photo 1 with 4 to 8. */
@@ -1321,11 +1449,7 @@ describe('React commits', () => {
     core.touches.down(1, [195, 422]);
     core.edit(5, pagesOf({ 102: 2, 104: 4 }), { focus: 4, jump: 'instant' });
     expect(core.frame().currentIndex).toBe(2);
-    expect(core.takePosition()).toEqual({
-      index: 2,
-      revision: 2,
-      settled: true,
-    });
+    expect(core.takePosition()).toEqual(at(2, 2, true));
   });
 
   it('takes a jump whose own commit it never saw', () => {
@@ -1355,11 +1479,7 @@ describe('React commits', () => {
     const core = makeCore({ count: 0 });
     expect(core.takePosition()).toBeNull();
     core.edit(5, ALL, { focus: 3 });
-    expect(core.takePosition()).toEqual({
-      index: 3,
-      revision: 2,
-      settled: true,
-    });
+    expect(core.takePosition()).toEqual(at(3, 2, true));
     core.edit(0, []);
     expect(core.takePosition()).toBeNull();
   });
@@ -1403,7 +1523,42 @@ describe('React commits', () => {
     const near = [index - 1, index, index + 1];
     const core = makeCore({ count: 100_000, index, mounted: near });
     move(core);
-    expect(core.takePosition()).toEqual({ index, revision: 1, settled });
+    expect(core.takePosition()).toMatchObject({ index, revision: 1, settled });
+  });
+
+  describe.each<[string, boolean]>([
+    ['left to right', false],
+    ['right to left', true],
+  ])('in a layout from %s', (_, rtl) => {
+    it.each<[string, number, number, number, [number, number]]>([
+      ['both photos of a turn', 7, 8, 205, [7, 8]],
+      ['both photos of a far slide', 3, 50, 205, [3, 50]],
+      ['both photos of a far slide back', 50, 3, 205, [3, 50]],
+      ['only the photo itself beside a gap', 3, 50, 15, [3, 3]],
+      ['only the photo that is nearly there', 3, 50, 395, [50, 50]],
+    ])('says that %s show', (__, from, to, points, shown) => {
+      const core = makeCore({ count: 60, index: from, rtl, mounted: [] });
+      core.engine.command(Command.GoTo, to, 0);
+      while (Math.abs(core.box(from).pageX) < points) core.touches.advance(1);
+      core.takePosition();
+      core.engine.command(Command.GoTo, 57, secondsOf(core));
+      const [firstShown, lastShown] = shown;
+      expect(core.takePosition()).toEqual({
+        ...at(57, 1, false),
+        firstShown,
+        lastShown,
+      });
+    });
+  });
+
+  it('says its photo when nothing shows', () => {
+    const core = makeCore({ index: 1 });
+    core.engine.setConfig({ pageGap: 900 });
+    core.engine.command(Command.Next, 0, 0);
+    core.touches.advanceUntil(() => core.box(1).pageX < -400);
+    expect(core.box(2).pageX).toBeGreaterThan(400);
+    core.engine.command(Command.Next, 0, secondsOf(core));
+    expect(core.takePosition()).toEqual(at(3, 1, false));
   });
 
   it('has no news when the strip comes back to the photo it was at', () => {

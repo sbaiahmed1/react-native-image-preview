@@ -12,6 +12,7 @@ import {
   Command,
   EventType,
   TransitionPhase,
+  type EngineOutput,
 } from '../types';
 
 // Jest looks globals up slowly, and this file reads them millions of times.
@@ -24,12 +25,22 @@ interface Edges {
   bottom: number;
 }
 
+/** Where the strip is, counted in the pages it lists. They stand side by side, also when a slide leaves out the photos between two of them. */
+function placeOf({ pages, mountedCount, pagerPosition }: EngineOutput): number {
+  const indexes = pages.slice(0, mountedCount).map((page) => page.index);
+  const next = indexes.findIndex((index) => index > pagerPosition);
+  const last = next < 0 ? mountedCount - 1 : max(0, next - 1);
+  const apart = next > 0 ? indexes[next]! - indexes[last]! : 1;
+  return last + (pagerPosition - indexes[last]!) / apart;
+}
+
 function photosOnScreen(t: TestEngine, rtl: boolean): Map<number, Edges> {
   const out = t.out();
   const photos = new Map<number, Edges>();
-  for (const p of out.pages.slice(0, out.mountedCount)) {
+  const place = placeOf(out);
+  for (const [i, p] of out.pages.slice(0, out.mountedCount).entries()) {
     const { fit } = t.engine.fitInfo(p.index);
-    const strip = (p.index - out.pagerPosition) * (t.width + 20);
+    const strip = (i - place) * (t.width + 20);
     const left = p.translateX + (rtl ? -strip : strip);
     const right = left + fit.width * p.scale;
     const bottom = p.translateY + fit.height * p.scale;
@@ -55,10 +66,12 @@ function fades(t: TestEngine) {
 function play(seed: number, rtl: boolean): string[] {
   const r = random(seed);
   const jumps: string[] = [];
-  const t = makeEngine({ index: 2, rtl, items: Array(5).fill([4000, 3000]) });
+  // In a long list a jump leaves out up to 30 photos, and in a short one it ends beside the first or the last.
+  let count = seed % 2 === 0 ? 33 : 5;
+  const items = Array(count).fill([4000, 3000]);
+  const t = makeEngine({ index: 2, rtl, items });
   for (const i of [1, 3]) t.engine.setItemSize(i, 3000, 4000);
   const fingers = new Map<number, Point>();
-  let count = 5;
 
   // Runs an input on a fresh frame, so whatever moves was moved by the input.
   const input = (name: string, allowed: number, run: () => number | void) => {

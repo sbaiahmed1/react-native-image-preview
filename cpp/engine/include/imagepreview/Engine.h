@@ -91,9 +91,11 @@ struct PageTransform {
 };
 
 struct Output {
+  // The index of the photo on the screen. Between two photos it runs evenly from one index to the other, also when a slide leaves out those in between, so only Engine::pageX says where a page shows.
   float pagerPosition;
   int32_t currentIndex;
   int32_t mountedCount;
+  // The photos side by side around the middle of the screen.
   PageTransform pages[3];
   float dismissProgress;
   float backdropOpacity;
@@ -199,7 +201,7 @@ class Engine {
   void setViewport(Size size, Insets insets);
   void setLayoutDirection(bool rtl);
   void setReduceMotion(bool reduceMotion);
-  // index says where the item at output().currentIndex is now, which during a page turn is the page it turns to. That item keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list: the strip jumps to index, at fit, and IndexChanged fires. After Closed, index is the item to open next.
+  // index says where the item at output().currentIndex is now, which during a page turn is the page it turns to. That item keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list or moved by another number: the strip jumps to index, at fit, and IndexChanged fires. After Closed, index is the item to open next.
   void setItems(int32_t count, int32_t index, bool currentReplaced = false);
   // What a person sees of the photo stays where it is, and before says what that was. A flight, the fingers and an animation go on from there, and a zoomed photo springs into its new limits. A photo at fit that is larger than its new fit box springs back to fit, which ends with a ZoomSettled of 1, and a smaller one takes its place at once. The scale of a zoomed photo counts from its new box, so a ZoomSettled tells the new one even when the photo does not move. A photo that a page turn brings in takes its size at once.
   void setItemSize(int32_t index, Size size, Shown before = Shown::InBox);
@@ -217,7 +219,7 @@ class Engine {
   bool closePending() const;
   // Whether the last close got one.
   bool hasCloseTarget() const;
-  // GoTo and JumpTo take the index as argument, the others ignore it. Close always closes.
+  // GoTo and JumpTo take the index as argument, the others ignore it. GoTo leaves out the photos in between, so a far photo slides in like the next one. Close always closes.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);
   void wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);
@@ -228,7 +230,7 @@ class Engine {
   const Output& output() const;
   // How any page is drawn now, also one that the output does not list because the strip is not there yet.
   PageTransform pageTransform(int32_t index) const;
-  // Where the left edge of any page shows on the screen. The current page is at 0 when nothing moves.
+  // Where the left edge of any page shows on the screen. The current page is at 0 when nothing moves, and a page that a slide leaves out is far outside.
   float pageX(int32_t index) const;
   int32_t eventCount() const;
   const Event& eventAt(int32_t index) const;

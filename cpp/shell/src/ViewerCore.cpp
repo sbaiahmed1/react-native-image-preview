@@ -56,6 +56,9 @@ bool isRounded(const Rect& frame, const Rect& fit) {
 
 Size sidesOf(const Rect& r) { return Size{r.width, r.height}; }
 
+// The size of a page. An index outside the list has no size, so its fit rect is the whole page.
+Size pageSizeOf(const Engine& engine) { return sidesOf(engine.fitInfo(-1).fit); }
+
 // Whether React gave the content a place. React Native can hand out layouts with numbers that are not finite.
 bool hasPlace(const Rect& r) { return std::isfinite(r.x) && std::isfinite(r.y) && isKnown(sidesOf(r)); }
 
@@ -200,8 +203,17 @@ void ViewerCore::setDrawn(int32_t index, Size image) {
 }
 
 bool ViewerCore::takePosition(Position& position) {
-  const int32_t index = engine_.output().currentIndex;
-  const Position now{index, revision_, engine_.pageX(index) == 0 ? 1 : 0};
+  const Output& o = engine_.output();
+  const int32_t index = o.currentIndex;
+  Position now{index, revision_, engine_.pageX(index) == 0 ? 1 : 0, index, index};
+  const float width = pageSizeOf(engine_).width;
+  const auto onScreen = [&](int32_t i) { return std::abs(engine_.pageX(o.pages[i].index)) < width; };
+  for (int32_t i = 0; i < o.mountedCount; i++) {
+    if (onScreen(i)) now.lastShown = o.pages[i].index;
+  }
+  for (int32_t i = o.mountedCount - 1; i >= 0; i--) {
+    if (onScreen(i)) now.firstShown = o.pages[i].index;
+  }
   const bool isNew =
       now.index != position_.index || now.revision != position_.revision || now.settled > position_.settled;
   if (itemCount_ == 0 || !isNew) return false;
@@ -282,8 +294,7 @@ Shown ViewerCore::shownOf(const Page* before, Size box, Size shape) {
 void ViewerCore::tellSize(const Page& page, const Page* before) {
   const Size size = sizeOf(page);
   const Size box = sidesOf(engine_.fitInfo(page.index).fit);
-  // An index outside the list has no size, so its fit rect is the whole page.
-  const Size shape = isKnown(size) ? size : sidesOf(engine_.fitInfo(-1).fit);
+  const Size shape = isKnown(size) ? size : pageSizeOf(engine_);
   engine_.setItemSize(page.index, size, shownOf(before, box, shape));
   const Size now = sidesOf(engine_.fitInfo(page.index).fit);
   const bool stays = before != nullptr && now.width == box.width && now.height == box.height;
@@ -293,11 +304,13 @@ void ViewerCore::tellSize(const Page& page, const Page* before) {
 }
 
 bool ViewerCore::shows(int32_t index) const {
-  // An index outside the list has no size, so its fit rect is the whole page.
-  const float width = engine_.fitInfo(-1).fit.width;
+  const float width = pageSizeOf(engine_).width;
   const PageTransform page = engine_.pageTransform(index);
-  const float left = engine_.pageX(index) + page.translateX;
-  return left < width && left + engine_.fitInfo(index).fit.width * page.scale > 0;
+  const float pageX = engine_.pageX(index);
+  const float left = pageX + page.translateX;
+  const float right = left + engine_.fitInfo(index).fit.width * page.scale;
+  // A zoomed photo is cut off at the edges of its page.
+  return std::max(left, pageX) < width && std::min(right, pageX + width) > 0;
 }
 
 PageBox ViewerCore::boxOf(const PageTransform& page) const {

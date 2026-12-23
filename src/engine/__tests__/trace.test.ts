@@ -182,16 +182,16 @@ describe('traces', () => {
     };
     const call = '1 core_take_position';
     expect(answers()).toEqual([
-      { index: 1, revision: 1, settled: true },
+      { index: 1, revision: 1, settled: true, firstShown: 1, lastShown: 1 },
       call,
-      '1 @ 1 1 1 1',
+      '1 @ 1 1 1 1 1 1',
     ]);
-    expect(answers()).toEqual([null, call, '1 @ 0 0 0 0']);
+    expect(answers()).toEqual([null, call, '1 @ 0 0 0 0 0 0']);
     core.engine.command(Command.GoTo, 4, 0);
     expect(answers()).toEqual([
-      { index: 4, revision: 1, settled: false },
+      { index: 4, revision: 1, settled: false, firstShown: 1, lastShown: 1 },
       call,
-      '1 @ 1 4 1 0',
+      '1 @ 1 4 1 0 1 1',
     ]);
   });
 

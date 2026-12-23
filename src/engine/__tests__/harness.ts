@@ -180,6 +180,19 @@ export function secondsOf(core: TestCore): number {
   return core.touches.now / 1000;
 }
 
+/** The time from one frame to the next, in milliseconds. */
+export const FRAME = 1000 / 120;
+
+/** Runs frames until nothing moves and returns them all, with the one that shows now first. */
+export function play(core: TestCore): ShellFrame[] {
+  const frames = [core.frame()];
+  while (core.touches.frame()) {
+    frames.push(core.frame());
+    core.touches.now += FRAME;
+  }
+  return [...frames, core.frame()];
+}
+
 /** Where content shows on its page, for the rect React laid it out at. */
 export function shownAt(box: PageBox, laidOut: Rect): Rect {
   return {

@@ -98,6 +98,7 @@ export interface PageTransform {
 }
 
 export interface EngineOutput {
+  /** The index of the photo on the screen. Between two photos it runs evenly from one index to the other, also when a slide leaves out those in between, so only PageBox.pageX says where a page shows. */
   pagerPosition: number;
   currentIndex: number;
   mountedCount: number;
@@ -173,6 +174,9 @@ export interface Position {
   revision: number;
   /** Whether the strip rests on that photo. */
   settled: boolean;
+  /** The first and the last photo on the screen, in the list of that revision. Nothing between them shows, because a slide to a far photo leaves those out. Both are the same one at rest, and index when nothing shows. */
+  firstShown: number;
+  lastShown: number;
 }
 
 /** A thumbnail on the screen. Both rects are in viewport coordinates. It counts as none when a rect has no area, a number is not finite, or nothing of the picture shows. */
@@ -207,11 +211,12 @@ export interface PageBox {
 export interface ShellFrame {
   currentIndex: number;
   pageCount: number;
-  /** Always three entries, only the first `pageCount` are in use. */
+  /** Always three entries, only the first `pageCount` are in use. A shell hides every mounted page that is not one of them, and cuts each page off at its own edges. */
   pages: PageBox[];
   backdropOpacity: number;
   chromeOpacity: number;
   contentOpacity: number;
+  /** For a page indicator. Between two photos it runs evenly from one index to the other, also when a slide leaves out those in between. */
   pagerPosition: number;
   /** The scale and translation of the current page. */
   scale: number;

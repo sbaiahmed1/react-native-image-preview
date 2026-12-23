@@ -2,12 +2,14 @@ import {
   ALL,
   expectRect,
   FIT,
+  FRAME,
   freeEngines,
   makeCore,
   NOWHERE,
   numbersOf,
   PAGE,
   pagesOf,
+  play,
   secondsOf,
   shownAt,
   SQUARE,
@@ -488,7 +490,6 @@ describe('the size of a photo that comes late', () => {
     core.setDrawn(0, { width, height });
   const NO_SIZE = { width: 0, height: 0 };
 
-  const FRAME = 1000 / 120;
   const MIDDLE_OF_SCREEN: [number, number] = [195, 422];
   const TALL_FIT: Rect = { x: 0, y: 162, width: 390, height: 520 };
 
@@ -542,16 +543,6 @@ describe('the size of a photo that comes late', () => {
       },
     ],
   ];
-
-  /** Runs frames until nothing moves and returns them all, with the one that shows now first. */
-  const play = (core: TestCore): ShellFrame[] => {
-    const frames = [core.frame()];
-    while (core.touches.frame()) {
-      frames.push(core.frame());
-      core.touches.now += FRAME;
-    }
-    return [...frames, core.frame()];
-  };
 
   /** The scale of the photo from frame to frame, from the first one that moves it to the first one at fit. */
   const scalesOf = (frames: ShellFrame[]) => {

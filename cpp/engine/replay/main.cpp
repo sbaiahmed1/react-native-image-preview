@@ -121,7 +121,9 @@ constexpr Field kFrameFields[] = {
 };
 static_assert(sizeof(ShellFrame) == std::size(kFrameFields) * 4);
 
-constexpr Field kPositionFields[] = {{"isNew", true}, {"index", true}, {"revision", true}, {"settled", true}};
+constexpr Field kPositionFields[] = {
+    {"isNew", true}, {"index", true}, {"revision", true}, {"settled", true}, {"firstShown", true}, {"lastShown", true},
+};
 static_assert(sizeof(TakenPosition) == std::size(kPositionFields) * 4);
 
 // Makes an int32 of a number the way WebAssembly does it for JavaScript.

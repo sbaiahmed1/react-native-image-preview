@@ -146,9 +146,15 @@ export class ViewerCore {
   /** Where the viewer is, when the photo or the revision is another one than in the last answer, or when the strip rests there now and did not then. Otherwise null, and without photos too. A shell asks after every syncPages and after every frame. */
   takePosition(): Position | null {
     const pointer = this.x.ipv_core_take_position(this.engine.address);
-    const n = new Int32Array(this.x.memory.buffer, pointer, 4);
+    const n = new Int32Array(this.x.memory.buffer, pointer, 6);
     if (n[0] === 0) return null;
-    return { index: n[1]!, revision: n[2]!, settled: n[3]! !== 0 };
+    return {
+      index: n[1]!,
+      revision: n[2]!,
+      settled: n[3]! !== 0,
+      firstShown: n[4]!,
+      lastShown: n[5]!,
+    };
   }
 
   /** The last revision the viewer has taken. The index of an event counts in its list. */

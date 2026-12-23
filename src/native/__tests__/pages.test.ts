@@ -43,23 +43,30 @@ it.each([
 
 const shown = (pages: Pages) =>
   pages.mounted.map((photo) => photo.key).join('');
+
+/** Native at a photo, with the first and the last one that are on the screen, which are that photo unless they are named. */
+const at = (
+  index: number,
+  revision: number,
+  settled: boolean,
+  [firstShown, lastShown] = [index, index]
+): Position => ({ index, revision, settled, firstShown, lastShown });
+
 const LETTERS = [...'abcdefghi'];
 
 it('reads a number of an older list in that list', () => {
   const pages = changeList(createPages(LETTERS, 2), [...'xyz', ...LETTERS]);
   expect(indexNow(pages, 3, 1)).toBe(6);
-  expect(
-    takePosition(pages, { index: 3, revision: 1, settled: true }).center
-  ).toBe(6);
+  expect(takePosition(pages, at(3, 1, true)).center).toBe(6);
 });
 
 it('keeps the pages native may still show until it rests on the new list', () => {
   let pages = changeList(createPages(LETTERS, 4), [...'abcdexyzfghi']);
   expect(shown(pages)).toBe('cdexyfg');
-  pages = takePosition(pages, { index: 5, revision: 1, settled: false });
+  pages = takePosition(pages, at(5, 1, false));
   expect(pages.center).toBe(8);
   expect(shown(pages)).toBe('cdexyzfgh');
-  pages = takePosition(pages, { index: 8, revision: 2, settled: true });
+  pages = takePosition(pages, at(8, 2, true));
   expect(shown(pages)).toBe('yzfgh');
 });
 
@@ -71,22 +78,16 @@ it('ignores where native was before a jump', () => {
     jumpAnimated: true,
   });
   expect(shown(pages)).toBe('abcfghi');
-  expect(
-    takePosition(pages, { index: 1, revision: 1, settled: true }).center
-  ).toBe(7);
-  expect(
-    shown(takePosition(pages, { index: 7, revision: 2, settled: true }))
-  ).toBe('fghi');
+  expect(takePosition(pages, at(1, 1, true)).center).toBe(7);
+  expect(shown(takePosition(pages, at(7, 2, true)))).toBe('fghi');
 });
 
 it('changes no pages while the photos next to the current one are mounted', () => {
   const pages = createPages(LETTERS, 4);
-  const moving = takePosition(pages, { index: 5, revision: 1, settled: false });
+  const moving = takePosition(pages, at(5, 1, false));
   expect(moving.mounted).toBe(pages.mounted);
   expect(moving.focus).toBe(4);
-  expect(
-    shown(takePosition(moving, { index: 5, revision: 1, settled: true }))
-  ).toBe('defgh');
+  expect(shown(takePosition(moving, at(5, 1, true)))).toBe('defgh');
 });
 
 it('starts at a photo of the list whatever number the app gives', () => {
@@ -119,14 +120,13 @@ it.each<[string, (pages: Pages) => Pages, string]>([
 ])(
   'keeps a photo that native can have reached before React mounted it, with %s',
   (_, change, expected) => {
-    const pages = createPages(LETTERS, 3);
-    const moving = takePosition(pages, {
-      index: 4,
-      revision: 1,
-      settled: false,
-    });
-    expect(shown(moving)).toBe('bcdef');
-    expect(shown(change(moving))).toBe(expected);
+    // The strip can still show the photo before.
+    for (const photo of [3, 4]) {
+      const position = at(4, 1, false, [photo, photo]);
+      const moving = takePosition(createPages(LETTERS, 3), position);
+      expect(shown(moving)).toBe('bcdef');
+      expect(shown(change(moving))).toBe(expected);
+    }
   }
 );
 
@@ -137,36 +137,69 @@ it('unmounts a photo that left the list at once', () => {
 });
 
 it('moves its window with native, and keeps the pages up to 4 behind until native rests', () => {
-  const far = { index: 6, settled: false };
   const first = createPages(LETTERS, 2);
-  const moving = takePosition(first, { ...far, revision: 1 });
+  const moving = takePosition(first, at(6, 1, false));
   expect(shown(moving)).toBe('cdefghi');
-  const back = { index: 2, revision: 1, settled: false };
+  const back = at(2, 1, false);
   expect(shown(takePosition(createPages(LETTERS, 6), back))).toBe('abcdefg');
-  const there = { index: 6, revision: 1, settled: true };
-  expect(shown(takePosition(moving, there))).toBe('efghi');
+  expect(shown(takePosition(moving, at(6, 1, true)))).toBe('efghi');
 });
 
 it('keeps every page until native has the new list, and then only those the strip can show', () => {
-  const far = { index: 6, settled: false };
   const longer = changeList(createPages(LETTERS, 2), [...LETTERS, 'j']);
-  const waiting = takePosition(longer, { ...far, revision: 1 });
+  const waiting = takePosition(longer, at(6, 1, false));
   expect(shown(waiting)).toBe('abcdefghi');
-  const taken = takePosition(longer, { ...far, revision: 2 });
+  const taken = takePosition(longer, at(6, 2, false));
   expect(shown(taken)).toBe('cdefghi');
 });
 
-it('keeps the pages a jump left until native rests', () => {
+it('keeps the photos on the screen, with what is mounted beside them, until native says something else', () => {
   const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
-  const jump = goTo(start, 15, true);
-  expect(shown(jump)).toBe('abcdenopqr');
-  const next = { index: 17, revision: 2, settled: false };
-  const moving = takePosition(jump, next);
-  expect(shown(moving)).toBe('abcdenopqrst');
-  const rested = takePosition(moving, { ...next, settled: true });
-  expect(shown(rested)).toBe('pqrst');
-  const back = takePosition(rested, { ...next, index: 2 });
-  expect(shown(takePosition(back, { ...next, index: 9 }))).toBe('hijkl');
+  const first = goTo(start, 10, true);
+  expect(shown(first)).toBe('abcdeijklm');
+  const sliding = takePosition(first, at(10, 2, false, [2, 2]));
+  const second = goTo(sliding, 17, true);
+  expect(shown(second)).toBe('bcdijklmpqrst');
+  const three = takePosition(second, at(17, 3, false, [2, 10]));
+  const third = goTo(three, 24, true);
+  expect(shown(third)).toBe('bcdjklpqrstwxyz');
+  const away = takePosition(third, at(24, 4, false, [17, 17]));
+  expect(shown(goTo(away, 24, true))).toBe('qrswxyz');
+  expect(shown(takePosition(away, at(24, 4, true)))).toBe('wxyz');
+});
+
+it.each<[string, [number, number], string]>([
+  ['two that are no neighbours in the list', [2, 6], 'bcdefghilmnop'],
+  ['one, four from where native heads for', [2, 2], 'bcdefghilmnop'],
+  ['two neighbours, as with a held arrow key', [2, 3], 'cdefghilmnop'],
+])(
+  'keeps what is mounted beside the photos on the screen where the strip left others out: %s',
+  (_, onScreen, kept) => {
+    const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
+    const jump = goTo(start, 6, true);
+    const heard = takePosition(jump, at(6, 2, false, onScreen));
+    expect(shown(goTo(heard, 13, true))).toBe(kept);
+  }
+);
+
+it('mounts a photo on the screen that has no page, and not those beside it', () => {
+  const jump = goTo(
+    createPages([...'abcdefghijklmnopqrstuvwxyz'], 2),
+    15,
+    true
+  );
+  const sliding = takePosition(jump, at(15, 2, false, [2, 9]));
+  expect(shown(goTo(sliding, 22, true))).toBe('bcdjnopqruvwxy');
+});
+
+it('mounts two photos beside native in a far slide, where the second one can show at once', () => {
+  const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
+  const sliding = takePosition(goTo(start, 15, true), at(15, 2, false, [2, 2]));
+  expect(shown(sliding)).toBe('abcdenopqr');
+  const turned = takePosition(sliding, at(16, 2, false, [2, 15]));
+  expect(shown(turned)).toBe('bcdnopqrs');
+  const near = takePosition(sliding, at(16, 2, false, [15, 16]));
+  expect(near.mounted).toBe(sliding.mounted);
 });
 
 it('mounts the photos that come in beside native while a jump is on its way', () => {
@@ -178,8 +211,25 @@ it('keeps only the photo itself where a later jump leaves', () => {
   const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
   const first = goTo(start, 10, false);
   expect(shown(first)).toBe('abcdeijklm');
-  expect(shown(goTo(first, 20, true))).toBe('abcdekstuvw');
   expect(shown(goTo(first, 20, false))).toBe('abcdekstuvw');
+  const second = goTo(first, 20, true);
+  expect(shown(goTo(second, 25, false))).toBe('abcdekuxyz');
+});
+
+it('keeps the photos beside the one a slide leaves, where a turn can show one until the slide ends', () => {
+  const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
+  const second = goTo(goTo(start, 10, false), 20, true);
+  expect(shown(second)).toBe('abcdejklstuvw');
+  expect(shown(goTo(second, 25, true))).toBe('abcdektuvxyz');
+});
+
+it('mounts the photos beside the one native heads for again only when that one shows', () => {
+  const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
+  const jumps = goTo(goTo(start, 10, false), 17, false);
+  const sliding = takePosition(jumps, at(10, 2, false, [2, 2]));
+  expect(shown(goTo(sliding, 24, false))).toBe('bcdkrwxyz');
+  const there = takePosition(jumps, at(10, 2, false, [2, 10]));
+  expect(shown(goTo(there, 24, false))).toBe('bcdijklmrwxyz');
 });
 
 it('mounts nothing when the list is empty again before native took a jump', () => {
@@ -191,17 +241,16 @@ it('mounts nothing when the list is empty again before native took a jump', () =
 it('keeps no pages for a jump that native refused', () => {
   const start = createPages([...'abcdefghijklmnopqrstuvwxyz'], 2);
   const jump = goTo(start, 15, true);
-  const turned = takePosition(jump, { index: 3, revision: 1, settled: false });
-  const refused = { index: 3, revision: 2, settled: false };
-  const stayed = takePosition(turned, refused);
+  const turned = takePosition(jump, at(3, 1, false));
+  const stayed = takePosition(turned, at(3, 2, false));
   expect(stayed.center).toBe(3);
-  expect(shown(takePosition(stayed, { ...refused, index: 5 }))).toBe('bcdefgh');
+  expect(shown(takePosition(stayed, at(5, 2, false)))).toBe('bcdefgh');
 });
 
 it('forgets a list when native has a newer one', () => {
   const pages = changeList(goTo(createPages(LETTERS, 2), 4, true), ['a', 'e']);
   expect([...pages.revisions.keys()]).toEqual([1, 2, 3]);
-  const position = { index: 4, revision: 2, settled: true };
+  const position = at(4, 2, true);
   expect([...takePosition(pages, position).revisions.keys()]).toEqual([2, 3]);
 });
 
@@ -283,14 +332,35 @@ function openViewer() {
 /** How many photos the viewer has in the tests that watch it. */
 const PHOTOS = 400;
 
-/** Runs the viewer for 6 seconds. After every frame a person can act, and React can change its pages. It hears of everything late. Returns the photos that showed without a page, those the viewer went to without one, the most pages that were mounted, and where it ended. */
+/** A photo on the screen, and where its page is. */
+interface Showing {
+  key: string;
+  pageX: number;
+}
+
+/** The photos that are not where they were. One can make room for another that takes its place. */
+function movedPhotos(before: Showing[], after: Showing[]): string[] {
+  const isAt = (photo: Showing, pageX: number) =>
+    Math.abs(photo.pageX - pageX) <= 0.01;
+  const isNew = ({ key }: Showing) => before.every((was) => was.key !== key);
+  const moved = before.filter(({ key, pageX }) => {
+    const same = after.find((photo) => photo.key === key);
+    if (same) return !isAt(same, pageX);
+    return !after.some((photo) => isNew(photo) && isAt(photo, pageX));
+  });
+  return moved.map((photo) => photo.key);
+}
+
+/** Runs the viewer for 6 seconds. After every frame a person can act, and React can change its pages. It hears of everything late. Returns the photos that showed without a page, those that moved when React changed its pages, those the viewer went to without a page, the most pages that were mounted, and where it ended. */
 function watch(
   act: (viewer: ViewerCore, ms: number) => void,
   {
+    start = 0,
     late = 8,
     hz = 120,
     change = (pages: Pages, _ms: number) => pages,
   }: {
+    start?: number;
     late?: number;
     hz?: number;
     change?: (pages: Pages, ms: number) => Pages;
@@ -298,11 +368,12 @@ function watch(
 ) {
   const { core, engine, take } = openViewer();
   const keys = Array.from({ length: PHOTOS }, (_, i) => `p${i}`);
-  let pages = createPages(keys, 0);
+  let pages = createPages(keys, start);
   let taken = pages;
   take(pages, 0);
   const messages: Array<{ due: number; position: Position }> = [];
   const missing = new Set<string>();
+  const moved = new Set<string>();
   const lost = new Set<string>();
   let most = 0;
   // A shell asks after every frame and after every commit.
@@ -314,7 +385,7 @@ function watch(
     const { pages: strip, pageCount } = core.frame();
     const showing = strip.slice(0, pageCount);
     return showing.flatMap(({ index, pageX }) =>
-      Math.abs(pageX) < 390 ? taken.keys[index]! : []
+      Math.abs(pageX) < 390 ? { key: taken.keys[index]!, pageX } : []
     );
   };
   for (let frame = 0; frame < 6 * hz; frame++) {
@@ -329,16 +400,20 @@ function watch(
     const before = onScreen();
     const isNew = pages.revision !== taken.revision;
     if (isNew || pages.mounted !== taken.mounted) {
+      const jumps = pages.jumpRevision > taken.revision && !pages.jumpAnimated;
+      const isSameList = pages.keys === taken.keys;
       take(pages, ms / 1000);
       ask(ms);
+      if (isSameList && !jumps) {
+        for (const key of movedPhotos(before, onScreen())) moved.add(key);
+      }
     }
     taken = pages;
     most = Math.max(most, taken.mounted.length);
     const isMounted = (key: string) =>
       taken.mounted.some((page) => page.key === key);
-    for (const key of [...before, ...onScreen()]) {
-      if (taken.keys.includes(key) && !isMounted(key)) missing.add(key);
-    }
+    // A photo that the commit takes off the screen does not count, nobody sees it without its page.
+    for (const { key } of onScreen()) if (!isMounted(key)) missing.add(key);
     const current = taken.keys[engine.output().currentIndex]!;
     if (!isMounted(current)) lost.add(current);
   }
@@ -346,6 +421,7 @@ function watch(
   core.destroy();
   return {
     missing: [...missing],
+    moved: [...moved],
     lost: [...lost],
     most,
     mounted: taken.mounted.map((page) => page.index),
@@ -405,6 +481,60 @@ it('has every page on the screen mounted while keys come right after a jump', ()
   expect(seen.currentIndex).toBe(7);
 });
 
+/** Calls goTo with an animation at these times, as a slider does. */
+const goAt = (calls: Record<number, number>) => (pages: Pages, ms: number) => {
+  const to = calls[Math.round(ms)];
+  return to === undefined ? pages : goTo(pages, to, true);
+};
+
+/** Presses an arrow key at these times. */
+const pressAt =
+  (...times: number[]) =>
+  ({ engine }: ViewerCore, ms: number) => {
+    const isDue = times.includes(Math.round(ms));
+    if (isDue) engine.command(Command.Next, 0, ms / 1000);
+  };
+
+const NEXT_FIVE = [1008, 1042, 1075, 1108, 1142];
+
+it.each<[string, (viewer: ViewerCore, ms: number) => void, number[], number]>([
+  ['a slider goes on to the photos beside it', () => {}, [50, 51, 52], 52],
+  ['an arrow key is held', pressAt(...NEXT_FIVE), [50], 55],
+  ['both come', pressAt(1042), [50, 51, 53], 53],
+])(
+  'has the photo that leaves for a far one mounted for as long as it shows when %s',
+  (_, act, photos, end) => {
+    for (const late of [8, 30, 60, 100]) {
+      const [first, second, third] = photos;
+      const calls = { 1000: first!, 1033: second!, 1067: third! };
+      const change = goAt(calls);
+      const seen = watch(act, { start: 3, late, change });
+      expect(seen.missing).toEqual([]);
+      expect(seen.currentIndex).toBe(end);
+      expect(seen.mounted).toEqual(pageWindow(PHOTOS, end));
+    }
+  }
+);
+
+it('has the far photo mounted for as long as it shows when a finger sends it back', () => {
+  const sendBack = ({ engine }: ViewerCore, ms: number) => {
+    const step = Math.round((ms * 120) / 1000) - 128;
+    if (step < 0 || step > 10) return;
+    const { Down, Move, Up } = PointerPhase;
+    const phase = step === 0 ? Down : step < 10 ? Move : Up;
+    const x = 100 + 9 * step;
+    engine.pointer(phase, [{ id: 1, x, y: 422, time: ms / 1000 }]);
+  };
+  const change = (pages: Pages, ms: number) => {
+    if (ms === 1000) return goTo(pages, 50, true);
+    return Math.round(ms) === 1175 ? add(pages) : pages;
+  };
+  const seen = watch(sendBack, { start: 3, change });
+  expect(seen.missing).toEqual([]);
+  expect(seen.currentIndex).toBe(3);
+  expect(seen.mounted).toEqual([1, 2, 3, 4, 5]);
+});
+
 it('keeps the photo under a finger mounted when a second jump is refused', () => {
   const hold = ({ engine }: ViewerCore, ms: number) => {
     const isDue = Math.round(ms) === 1008;
@@ -444,10 +574,9 @@ const slide = (calls: number, step: number, animated: boolean) => {
   };
 };
 
-// At 60 calls a second a slide shows another photo in every frame, so here only the pages count, not whether each photo has one.
 it.each([
   [1, 30, 'at once', 10],
-  [1, 30, 'with an animation', 10],
+  [1, 30, 'with an animation', 13],
   [5, 30, 'at once', 15],
   [5, 60, 'at once', 15],
   [5, 100, 'at once', 18],
@@ -458,6 +587,7 @@ it.each([
     const change = slide(60, step, how !== 'at once');
     const seen = watch(() => {}, { late, hz: 60, change });
     expect(seen.most).toBeLessThanOrEqual(most);
+    expect(seen.missing).toEqual([]);
     expect(seen.lost).toEqual([]);
     expect(seen.currentIndex).toBe(60 * step);
     expect(seen.mounted).toEqual(pageWindow(PHOTOS, 60 * step));
@@ -507,6 +637,89 @@ it.each([500, 50])(
     expect(seen.missing).toEqual([]);
   }
 );
+
+/** Something that happens at a time, in milliseconds. */
+type Timed<T> = [ms: number, what: T];
+
+/** What a person does for 5 seconds: holds an arrow key, swipes, or rests a finger on the photo, with a pause after each. */
+function personOf(r: () => number) {
+  const acts: Array<
+    Timed<(engine: ViewerCore['engine'], time: number) => void>
+  > = [];
+  const finger = (phase: PointerPhase, x: number, ms: number) =>
+    acts.push([
+      ms,
+      (engine, time) => engine.pointer(phase, [{ id: 1, x, y: 422, time }]),
+    ]);
+  const { Down, Move, Up } = PointerPhase;
+  let ms = 50 + r() * 300;
+  while (ms < 5000) {
+    const kind = Math.floor(r() * 3);
+    if (kind === 0) {
+      const command = r() < 0.6 ? Command.Next : Command.Previous;
+      for (let left = 1 + Math.floor(r() * 12); left > 0; left--, ms += 50) {
+        acts.push([ms, (engine, time) => engine.command(command, 0, time)]);
+      }
+    } else if (kind === 1) {
+      const way = (r() < 0.6 ? -1 : 1) * (60 + r() * 220);
+      const moves = 5 + Math.floor(r() * 25);
+      finger(Down, 195 - way / 2, ms);
+      for (let i = 1; i <= moves; i++) {
+        ms += 1000 / 120;
+        finger(Move, 195 + way * (i / moves - 0.5), ms);
+      }
+      finger(Up, 195 + way / 2, ms);
+    } else {
+      finger(Down, 195, ms);
+      ms += 50 + r() * 400;
+      finger(Up, 195, ms);
+    }
+    ms += 20 + r() * 400;
+  }
+  return ({ engine }: ViewerCore, now: number) => {
+    while (acts[0] && acts[0][0] <= now) acts.shift()![1](engine, now / 1000);
+  };
+}
+
+/** What an app does in the same time: it goes to a photo anywhere in the list, or a slider in it goes on from photo to photo. */
+function appOf(r: () => number) {
+  const jumps: Array<Timed<(pages: Pages) => Pages>> = [];
+  let ms = r() * 1000;
+  while (ms < 5000) {
+    if (r() < 0.75) {
+      const [to, animated] = [Math.floor(r() * PHOTOS), r() < 0.9];
+      jumps.push([ms, (pages) => goTo(pages, to, animated)]);
+    } else {
+      const step = (r() < 0.5 ? 1 : -1) * (1 + Math.floor(r() * 5));
+      const every = 16 + r() * 84;
+      for (let left = 2 + Math.floor(r() * 20); left > 0; left--, ms += every) {
+        jumps.push([ms, (pages) => goTo(pages, pages.center + step, true)]);
+      }
+    }
+    ms += r() * 2000;
+  }
+  return (pages: Pages, now: number) => {
+    let next = pages;
+    while (jumps[0] && jumps[0][0] <= now) next = jumps.shift()![1](next);
+    return next;
+  };
+}
+
+it('moves no photo at once and shows none without its page, whatever a person and an app do', () => {
+  // 1 of 6,000 seeds fails, above 500: a finger moves the strip right after a jump, and the next jump comes before React has heard of it. That is accepted.
+  const problems: string[] = [];
+  for (let seed = 1; seed <= 150; seed++) {
+    const r = random(seed);
+    const start = Math.floor(r() * PHOTOS);
+    const late = 10 + r() * 50;
+    const seen = watch(personOf(r), { start, late, change: appOf(r) });
+    for (const key of seen.moved) problems.push(`seed ${seed}: ${key} moved`);
+    for (const key of seen.missing) {
+      problems.push(`seed ${seed}: ${key} had no page`);
+    }
+  }
+  expect(problems).toEqual([]);
+});
 
 /** What native sends to React: where the viewer is, or an event with the number of a photo. */
 type Message =
@@ -727,7 +940,7 @@ function play(seed: number): string[] {
 }
 
 it('keeps React and native at the same photo, however late they hear of each other', () => {
-  // Of 150,000 seeds 9 fail, all above 5,000: native turned a page, and React had not heard of it. That is accepted.
+  // About 10 of 150,000 seeds fail, all above 5,000: native is at a photo that React has not heard of yet. That is accepted.
   const problems: string[] = [];
   for (let seed = 1; seed <= 5000; seed++) problems.push(...play(seed));
   expect(problems).toEqual([]);

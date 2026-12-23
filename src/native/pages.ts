@@ -23,7 +23,6 @@ interface Place {
 interface Revision {
   readonly keys: readonly string[];
   readonly focus: number;
-  readonly isJump: boolean;
 }
 
 /** The list and the pages React mounts. A change makes a new object, and mounted stays the same array while the pages are the same. */
@@ -40,10 +39,11 @@ export interface Pages {
   readonly mounted: readonly MountedPhoto[];
   /** Where a list that was empty starts. */
   readonly initialIndex: number;
-  /** Where native was when React last heard of it, and the revision it had. */
-  readonly heard: Place & { readonly revision: number };
-  /** Where native was before the last jump it took. The strip can show that until native rests. */
-  readonly jumpedFrom: Place | null;
+  /** Where native was when React last heard of it, the revision it had, and the first and the last photo that were on the screen. */
+  readonly heard: Place & {
+    readonly revision: number;
+    readonly shown: readonly [first: number, last: number];
+  };
   /** The revision native was last heard at, and every newer one. */
   readonly revisions: ReadonlyMap<number, Revision>;
 }
@@ -116,26 +116,47 @@ const placeIn = (keys: readonly string[], photo: Place) =>
 const around = ({ keys, index }: Place, side = SIDE): Place[] =>
   pagesAround(keys.length, index, side).map((page) => ({ keys, index: page }));
 
-/** The photos native may still show: around where it was last heard, where a jump left it, and where each revision on its way can take it. */
+/** The photos on the screen that have others left out beside them: two that are no neighbours in the list, or one that is far from where native heads for. */
+function besideLeftOut({ index, shown }: Pages['heard']): readonly number[] {
+  const [first, last] = shown;
+  if (last - first > 1) return shown;
+  // With one photo alone on the screen, a held arrow key is never this far ahead of the strip.
+  const far = first === last ? BEHIND : BEHIND + 1;
+  return shown.filter((photo) => Math.abs(photo - index) >= far);
+}
+
+/** The photos native may still show: those it said are on the screen, around where it was last heard, and where each revision on its way can take it. */
 function mayShow(pages: Pages): Place[] {
-  const { heard, jumpedFrom, mounted, revisions } = pages;
+  const { heard, mounted, revisions } = pages;
   const isMounted = ({ keys, index }: Place) =>
     mounted.some((page) => page.key === keys[index]);
+  const beside = (photo: Place) => around(photo, 1).filter(isMounted);
+  // As long as nothing near the photo native heads for shows, a newer jump comes before the strip gets to those beside it.
+  const isThere = heard.shown.some(
+    (photo) => Math.abs(photo - heard.index) <= BEHIND
+  );
+  const side = isThere ? SIDE : 0;
+  const inHeard = (index: number): Place => ({ keys: heard.keys, index });
   const photos = [
-    ...around(heard),
+    ...around(heard, side),
     ...around(heard, BEHIND).filter(isMounted),
-    ...(jumpedFrom ? around(jumpedFrom) : []),
+    ...heard.shown.map(inHeard),
+    // The strip can swing past a photo that it leaves, and a finger can pull it there.
+    ...besideLeftOut(heard).flatMap((index) => beside(inHeard(index))),
   ];
   for (const [revision, { keys, focus }] of revisions) {
     if (revision <= heard.revision) continue;
     const photo = { keys, index: focus };
     if (revision < pages.jumpRevision) {
-      // Native leaves this photo with the last jump, unless a finger holds it, so it needs no neighbours.
+      // Native leaves this photo with the last jump, so only a turn or a finger that moves it needs its neighbours. Keeping those of every jump would pile pages up.
       photos.push(...around(photo, 0));
+      // A slide shows until its end what was on the screen before it, and that can be a neighbour of this photo.
+      const isLast = revision === pages.jumpRevision - 1;
+      if (isLast && pages.jumpAnimated) photos.push(...beside(photo));
     } else {
       const index = placeIn(keys, heard);
       photos.push(...around(photo));
-      if (index >= 0) photos.push(...around({ keys, index }));
+      if (index >= 0) photos.push(...around({ keys, index }, side));
     }
   }
   return photos;
@@ -164,12 +185,11 @@ function mount(pages: Pages, others: readonly Place[]): Pages {
   return isSame ? pages : { ...pages, mounted: next };
 }
 
-/** Makes a new revision. It is a jump when the pages say that the last jump is this one. */
+/** Makes a new revision. */
 function revise(pages: Pages, keys: readonly string[], center: number): Pages {
   const revision = pages.revision + 1;
-  const isJump = revision === pages.jumpRevision;
   const revisions = new Map(pages.revisions);
-  revisions.set(revision, { keys, focus: center, isJump });
+  revisions.set(revision, { keys, focus: center });
   const next = { ...pages, keys, revision, center, focus: center, revisions };
   return mount(next, mayShow(next));
 }
@@ -190,9 +210,8 @@ export function createPages(
     jumpAnimated: false,
     mounted: [],
     initialIndex,
-    heard: { keys: list, index: center, revision: 1 },
-    jumpedFrom: null,
-    revisions: new Map([[1, { keys: list, focus: center, isJump: false }]]),
+    heard: { keys: list, index: center, revision: 1, shown: [center, center] },
+    revisions: new Map([[1, { keys: list, focus: center }]]),
   };
   return mount(pages, []);
 }
@@ -230,22 +249,12 @@ export function indexNow(
 
 /** Follows native to where it is. */
 export function takePosition(pages: Pages, position: Position): Pages {
-  const { index, revision, settled } = position;
-  const { heard, mounted } = pages;
+  const { index, revision, settled, firstShown, lastShown } = position;
+  const { mounted } = pages;
   const { keys } = pages.revisions.get(revision) ?? pages;
-  // A jump that native refused leaves it at the same photo.
-  const hasMoved = keys[index] !== heard.keys[heard.index];
-  const tookJump =
-    hasMoved &&
-    [...pages.revisions].some(
-      ([made, { isJump }]) =>
-        isJump && made > heard.revision && made <= revision
-    );
-  const jumpedFrom = tookJump ? heard : pages.jumpedFrom;
   const next: Pages = {
     ...pages,
-    heard: { keys, index, revision },
-    jumpedFrom: settled ? null : jumpedFrom,
+    heard: { keys, index, revision, shown: [firstShown, lastShown] },
     revisions: new Map(
       [...pages.revisions].filter(([made]) => made >= revision)
     ),
@@ -254,7 +263,9 @@ export function takePosition(pages: Pages, position: Position): Pages {
   if (revision < pages.jumpRevision) return next;
   const moved = { ...next, center: indexNow(pages, index, revision) };
   if (settled && revision === pages.revision) return mount(moved, []);
-  const near = pagesAround(pages.keys.length, moved.center, 1);
+  // Where the strip leaves photos out, a turn shows its photo at once, so the one after the next has to be ready too.
+  const side = besideLeftOut(next.heard).length > 0 ? SIDE : 1;
+  const near = pagesAround(pages.keys.length, moved.center, side);
   const isMounted = (page: number) =>
     mounted.some((photo) => photo.index === page);
   return near.every(isMounted) ? moved : mount(moved, mayShow(moved));

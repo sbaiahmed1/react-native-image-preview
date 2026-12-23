@@ -418,7 +418,7 @@ describe('size and item changes', () => {
 
   it('jumps to its page when every photo on screen left the list', () => {
     const t = makeEngine({ index: 4 });
-    t.engine.command(Command.GoTo, 0, 0);
+    for (let i = 0; i < 4; i++) t.engine.command(Command.Previous, 0, 0);
     t.advance(30);
     t.engine.setItems(2, 0);
     expect(t.out().pagerPosition).toBe(0);

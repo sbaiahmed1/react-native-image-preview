@@ -45,7 +45,7 @@ const RETURNED: Partial<
     size: SHELL_FRAME_SIZE,
     ints: SHELL_FRAME_INTS,
   },
-  ipv_core_take_position: { sign: '@', size: 16, ints: [0, 1, 2, 3] },
+  ipv_core_take_position: { sign: '@', size: 24, ints: [0, 1, 2, 3, 4, 5] },
 };
 
 /** Calls whose last argument only counts what is in the scratch memory, with how many numbers one of them has. */

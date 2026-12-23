@@ -28,9 +28,11 @@ struct Commit {
 
 // Where the viewer is. React chooses the pages it mounts from it.
 struct Position {
-  int32_t index;     // The photo the viewer shows or moves to.
-  int32_t revision;  // The last revision the viewer has taken.
-  int32_t settled;   // Whether the strip rests on that photo.
+  int32_t index;       // The photo the viewer shows or moves to.
+  int32_t revision;    // The last revision the viewer has taken.
+  int32_t settled;     // Whether the strip rests on that photo.
+  int32_t firstShown;  // The first and the last photo on the screen, in the list of that revision. Nothing between them shows, because a slide to a far photo leaves those out. Both are the same one at rest, and index when nothing shows.
+  int32_t lastShown;
 };
 
 // Where a page's container goes.
@@ -50,11 +52,11 @@ struct PageBox {
 struct ShellFrame {
   int32_t currentIndex;
   int32_t pageCount;
-  PageBox pages[3];  // Only the first pageCount are in use. The others are empty and have the index of the first photo.
+  PageBox pages[3];  // Only the first pageCount are in use, the others are empty and have the index of the first photo. A shell hides every mounted page that is not one of them, and cuts each page off at its own edges.
   float backdropOpacity;
   float chromeOpacity;
   float contentOpacity;
-  float pagerPosition;
+  float pagerPosition;  // For a page indicator. Between two photos it runs evenly from one index to the other, also when a slide leaves out those in between.
   float scale;  // The scale and translation of the current page.
   float translateX;
   float translateY;

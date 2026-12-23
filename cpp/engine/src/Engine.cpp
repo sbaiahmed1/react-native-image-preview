@@ -61,7 +61,7 @@ void EngineState::applyConfig() {
 }
 
 void EngineState::updateLayout() {
-  pager.setLayout(viewport.width + static_cast<float>(config.pageGap), itemCount(), rtl);
+  pager.setLayout(viewport.width, static_cast<float>(config.pageGap), itemCount(), rtl);
   dismiss.setViewport(viewport);
   if (zoom.page() < 0) {
     setZoomPage(pager.index());
@@ -645,10 +645,10 @@ void EngineState::updateOutput() {
   o.currentIndex = currentIndex();
   o.mountedCount = 0;
   if (itemCount() > 0) {
-    const int32_t center = std::clamp(static_cast<int32_t>(std::lround(pager.position())), 0, itemCount() - 1);
-    const int32_t first = std::max(0, center - 1);
-    const int32_t last = std::min(itemCount() - 1, center + 1);
-    for (int32_t i = first; i <= last; i++) o.pages[o.mountedCount++] = restingTransform(i);
+    for (const int32_t places : {-1, 0, 1}) {
+      const int32_t i = pager.pageBeside(places);
+      if (i >= 0) o.pages[o.mountedCount++] = restingTransform(i);
+    }
   }
   const Pose pose = currentPose();
   o.dismissProgress = std::max(zoom.closeProgress(), dismiss.progress());

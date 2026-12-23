@@ -73,7 +73,7 @@ export class Engine {
     this.x.ipv_set_reduce_motion(this.h, reduceMotion ? 1 : 0);
   }
 
-  /** index says where the item at output().currentIndex is now, and it keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list. */
+  /** index says where the item at output().currentIndex is now, and it keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list or moved by another number. */
   setItems(count: number, index: number, currentReplaced = false): void {
     this.x.ipv_set_items(this.h, count, index, currentReplaced ? 1 : 0);
   }
