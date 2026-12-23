@@ -205,6 +205,8 @@ class Engine {
   void openWithoutTrigger(double time);
   // Where the close lands. Counts only between CloseRequested and the next frame, which starts the close. Ignored at any other time.
   void setCloseTarget(const TriggerRect* target);
+  // Whether a close waits for that target.
+  bool closePending() const;
   // GoTo and JumpTo take the index as argument, the others ignore it. Close always closes.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);

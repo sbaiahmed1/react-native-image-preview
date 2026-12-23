@@ -24,6 +24,7 @@ const READS: CallName[] = [
   'ipv_release_velocity',
   'ipv_core_frame_size',
   'ipv_core_revision',
+  'ipv_core_picture_rect',
   'ipv_math_spring',
   'ipv_math_spring_amplitude',
   'ipv_math_decay',
@@ -50,7 +51,7 @@ const RETURNED: Partial<
 /** Calls whose last argument only counts what is in the scratch memory, with how many numbers one of them has. */
 const SCRATCH_NUMBERS: Partial<Record<CallName, number>> = {
   ipv_pointer: 4,
-  ipv_core_sync_pages: 9,
+  ipv_core_sync_pages: 10,
 };
 
 /** JavaScript's own number text, which reads back as the same double. Only -0 would lose its sign. */

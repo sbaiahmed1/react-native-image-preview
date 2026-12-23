@@ -147,6 +147,8 @@ export interface MountedPage {
   /** The photo's own size, 0 while unknown. */
   content: Size;
   zoomable: boolean;
+  /** Whether the content has no shape of its own and fills the page, as a custom page does. A photo whose size is not known yet does not. */
+  fillsPage: boolean;
   /** Where React laid the content out in the page. */
   contentFrame: Rect;
 }
@@ -171,6 +173,16 @@ export interface Position {
   revision: number;
   /** Whether the strip rests on that photo. */
   settled: boolean;
+}
+
+/** A thumbnail on the screen. Both rects are in viewport coordinates. It counts as none when a rect has no area, a number is not finite, or nothing of the picture shows. */
+export interface Thumbnail {
+  /** Where its whole picture is drawn, also the parts that its view cuts off. */
+  picture: Rect;
+  /** What shows of that view, which can be more than the picture. */
+  visible: Rect;
+  /** Of the visible part. */
+  cornerRadius: number;
 }
 
 /** Where a page's container goes. */

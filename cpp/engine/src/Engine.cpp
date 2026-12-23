@@ -782,6 +782,8 @@ void Engine::setCloseTarget(const TriggerRect* target) {
   if (s.hasCloseTarget) s.closeTarget = *target;
 }
 
+bool Engine::closePending() const { return state_->closePending; }
+
 void Engine::command(Command command, int32_t argument, double time) {
   state_->onCommand(command, argument, time);
 }

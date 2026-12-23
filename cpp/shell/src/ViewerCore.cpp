@@ -1,5 +1,6 @@
 #include "imagepreview/ViewerCore.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <utility>
@@ -10,6 +11,8 @@ namespace {
 
 // The most an edge can be off through rounding, in points. React Native puts every edge on a whole pixel, and the fit rect does not.
 constexpr double kRounding = 1;
+// Shapes count as the same up to this factor, because a small thumbnail is rounded to whole pixels.
+constexpr double kSameShape = 1.01;
 
 // One axis of a rect.
 struct Span {
@@ -51,8 +54,44 @@ bool isRounded(const Rect& frame, const Rect& fit) {
          near(frame.y + frame.height, fit.y + fit.height);
 }
 
+Size sidesOf(const Rect& r) { return Size{r.width, r.height}; }
+
 // Whether React gave the content a place. React Native can hand out layouts with numbers that are not finite.
-bool hasPlace(const Rect& r) { return std::isfinite(r.x) && std::isfinite(r.y) && isKnown(Size{r.width, r.height}); }
+bool hasPlace(const Rect& r) { return std::isfinite(r.x) && std::isfinite(r.y) && isKnown(sidesOf(r)); }
+
+// Whether React gave the photo a size.
+bool hasOwnSize(const MountedPage& page) { return page.fillsPage == 0 && isKnown(page.content); }
+
+// What two rects share, without an area when that is nothing.
+Rect overlap(const Rect& a, const Rect& b) {
+  const float x = std::max(a.x, b.x);
+  const float y = std::max(a.y, b.y);
+  return Rect{x, y, std::min(a.x + a.width, b.x + b.width) - x, std::min(a.y + a.height, b.y + b.height) - y};
+}
+
+// How many pictures of its thumbnail fit into a photo side by side and one above the other.
+struct Pictures {
+  double across;
+  double down;
+
+  // Whether the picture is only a crop of the photo.
+  bool isCrop() const { return across > 1 || down > 1; }
+};
+
+// The picture is all of the photo when the shapes are the same, and otherwise the largest crop of its shape. So one of the two is 1.
+Pictures picturesIn(Size photo, Size picture) {
+  if (!isKnown(photo) || !isKnown(picture)) return Pictures{1, 1};
+  // How many times as wide as the picture the photo is at the same height.
+  const double wider = static_cast<double>(photo.width) / photo.height * picture.height / picture.width;
+  if (std::max(wider, 1 / wider) <= kSameShape) return Pictures{1, 1};
+  return Pictures{std::max(1.0, wider), std::max(1.0, 1 / wider)};
+}
+
+// A rect of this size around the middle of another one.
+Rect centeredOn(const Rect& r, double width, double height) {
+  return Rect{static_cast<float>(r.x + (r.width - width) / 2), static_cast<float>(r.y + (r.height - height) / 2),
+              static_cast<float>(width), static_cast<float>(height)};
+}
 
 }  // namespace
 
@@ -66,13 +105,17 @@ void ViewerCore::setViewport(Size size, Insets insets, bool rtl) {
 }
 
 void ViewerCore::syncPages(const Commit& commit, const MountedPage* pages, int32_t count, double time) {
-  const std::vector<MountedPage> before = std::exchange(pages_, std::vector<MountedPage>(pages, pages + count));
+  const std::vector<Page> before = std::exchange(pages_, std::vector<Page>());
+  for (int32_t i = 0; i < count; i++) {
+    const Page* old = pageOf(before, pages[i].id);
+    pages_.push_back(Page{pages[i], old != nullptr ? old->picture : Size{0, 0}});
+  }
   const int32_t lastRevision = std::exchange(revision_, commit.revision);
   const bool isNew = commit.revision != lastRevision;
   const bool hadItems = itemCount_ > 0;
   if (isNew) takeList(commit, before);
-  for (const MountedPage& page : pages_) {
-    engine_.setItemSize(page.index, page.content);
+  for (const Page& page : pages_) {
+    engine_.setItemSize(page.index, sizeOf(page));
     engine_.setItemZoomable(page.index, page.zoomable != 0);
   }
   // A list that was empty starts at the photo of the jump.
@@ -81,21 +124,21 @@ void ViewerCore::syncPages(const Commit& commit, const MountedPage* pages, int32
   }
 }
 
-void ViewerCore::takeList(const Commit& commit, const std::vector<MountedPage>& before) {
+void ViewerCore::takeList(const Commit& commit, const std::vector<Page>& before) {
   const int32_t current = engine_.output().currentIndex;
   // The current page tells where its photo is now. When it was not mounted, the nearest page that stayed does.
-  const MountedPage* guide = nullptr;
-  for (const MountedPage& page : before) {
-    if (page.index != current && pageOf(page.id) == nullptr) continue;
+  const Page* guide = nullptr;
+  for (const Page& page : before) {
+    if (page.index != current && pageOf(pages_, page.id) == nullptr) continue;
     if (guide == nullptr || std::abs(page.index - current) < std::abs(guide->index - current)) guide = &page;
   }
-  const MountedPage* now = guide != nullptr ? pageOf(guide->id) : nullptr;
+  const Page* now = guide != nullptr ? pageOf(pages_, guide->id) : nullptr;
   bool replaced = now == nullptr;
   const int32_t index = replaced ? commit.focusIndex : current + now->index - guide->index;
   // The strip can only go on when the other photos on screen are still in the same place beside the current one.
-  for (const MountedPage& page : before) {
+  for (const Page& page : before) {
     if (page.index == current || !shows(page.index)) continue;
-    const MountedPage* other = pageOf(page.id);
+    const Page* other = pageOf(pages_, page.id);
     if (other == nullptr || other->index - index != page.index - current) replaced = true;
   }
   // A drag that runs starts over from where it shows when the engine gets a list, so it only gets one that differs.
@@ -103,6 +146,36 @@ void ViewerCore::takeList(const Commit& commit, const std::vector<MountedPage>& 
     engine_.setItems(commit.itemCount, index, replaced);
   }
   itemCount_ = commit.itemCount;
+}
+
+void ViewerCore::openFrom(const Thumbnail& thumbnail, double time) { engine_.openFrom(takeThumbnail(thumbnail), time); }
+
+void ViewerCore::setCloseTarget(const Thumbnail* thumbnail) {
+  // At any other time the picture would only change the shape of the photo.
+  if (!engine_.closePending()) return;
+  const TriggerRect target = thumbnail != nullptr ? takeThumbnail(*thumbnail) : TriggerRect{};
+  engine_.setCloseTarget(&target);
+}
+
+TriggerRect ViewerCore::takeThumbnail(const Thumbnail& thumbnail) {
+  const Rect& picture = thumbnail.picture;
+  const Rect shows = overlap(picture, thumbnail.visible);
+  const bool counts = hasPlace(picture) && hasPlace(thumbnail.visible) && hasPlace(shows);
+  if (!counts || !std::isfinite(thumbnail.cornerRadius)) return TriggerRect{};
+  const int32_t index = engine_.output().currentIndex;
+  setPicture(index, sidesOf(picture));
+  const Pictures n = picturesIn(sidesOf(engine_.fitInfo(index).fit), sidesOf(picture));
+  const Rect photo = centeredOn(picture, picture.width * n.across, picture.height * n.down);
+  // Around a crop the view could show parts of the photo that the thumbnail does not have. Around a whole photo there is nothing, and the view keeps its round corners.
+  return TriggerRect{photo, n.isCrop() ? shows : thumbnail.visible, thumbnail.cornerRadius};
+}
+
+void ViewerCore::setPicture(int32_t index, Size picture) {
+  for (Page& page : pages_) {
+    if (page.index != index) continue;
+    page.picture = picture;
+    engine_.setItemSize(index, sizeOf(page));
+  }
 }
 
 bool ViewerCore::takePosition(Position& position) {
@@ -140,11 +213,37 @@ const ShellFrame& ViewerCore::frame() {
   return frame_;
 }
 
-const MountedPage* ViewerCore::pageOf(int32_t id) const {
-  for (const MountedPage& page : pages_) {
+Rect ViewerCore::pictureRect(int32_t index) const {
+  for (const Page& page : pages_) {
+    if (page.index != index || !isKnown(page.picture)) continue;
+    const Rect photo = photoRect(index);
+    const Pictures n = picturesIn(sidesOf(engine_.fitInfo(index).fit), page.picture);
+    return centeredOn(photo, photo.width / n.across, photo.height / n.down);
+  }
+  return Rect{};
+}
+
+Rect ViewerCore::photoRect(int32_t index) const {
+  const Rect fit = engine_.fitInfo(index).fit;
+  for (const Page& page : pages_) {
+    if (page.index != index || !hasPlace(page.contentFrame)) continue;
+    if (hasOwnSize(page)) return page.contentFrame;
+    // React lays content without a size out over the whole page and the photo is in the middle of it, so an older layout is not scaled.
+    return centeredOn(page.contentFrame, fit.width, fit.height);
+  }
+  return fit;
+}
+
+const ViewerCore::Page* ViewerCore::pageOf(const std::vector<Page>& pages, int32_t id) {
+  for (const Page& page : pages) {
     if (page.id == id) return &page;
   }
   return nullptr;
+}
+
+Size ViewerCore::sizeOf(const Page& page) {
+  if (page.fillsPage != 0) return Size{0, 0};
+  return isKnown(page.content) ? page.content : page.picture;
 }
 
 bool ViewerCore::shows(int32_t index) const {
@@ -155,21 +254,10 @@ bool ViewerCore::shows(int32_t index) const {
   return left < width && left + engine_.fitInfo(index).fit.width * page.scale > 0;
 }
 
-Rect ViewerCore::contentFrame(int32_t index, const Rect& fit) const {
-  for (const MountedPage& page : pages_) {
-    if (page.index != index || !hasPlace(page.contentFrame)) continue;
-    const Rect& r = page.contentFrame;
-    if (isKnown(page.content)) return r;
-    // Content without a size has no shape to keep, so an older layout is not scaled and shows around its middle.
-    return Rect{r.x + (r.width - fit.width) / 2, r.y + (r.height - fit.height) / 2, fit.width, fit.height};
-  }
-  return fit;
-}
-
 PageBox ViewerCore::boxOf(const PageTransform& page) const {
   const Output& o = engine_.output();
   const Rect fit = engine_.fitInfo(page.index).fit;
-  const Rect frame = contentFrame(page.index, fit);
+  const Rect frame = photoRect(page.index);
   const bool rounded = isRounded(frame, fit);
   const bool clips = page.index == o.currentIndex && o.transitionPhase != TransitionPhase::None;
   const Rect clip = clips ? o.clipRect : Rect{0, 0, fit.width, fit.height};

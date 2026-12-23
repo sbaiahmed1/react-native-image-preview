@@ -13,6 +13,7 @@ struct MountedPage {
   int32_t index;
   Size content;  // The photo's own size, 0 while unknown.
   int32_t zoomable;
+  int32_t fillsPage;  // Whether the content has no shape of its own and fills the page, as a custom page does. A photo whose size is not known yet does not.
   Rect contentFrame;  // Where React laid the content out in the page.
 };
 
@@ -66,6 +67,13 @@ struct ShellFrame {
 
 static_assert(sizeof(ShellFrame) == 200, "ShellFrame layout is shared with Kotlin and TypeScript");
 
+// A thumbnail on the screen. Both rects are in viewport coordinates. It counts as none when a rect has no area, a number is not finite, or nothing of the picture shows.
+struct Thumbnail {
+  Rect picture;        // Where its whole picture is drawn, also the parts that its view cuts off.
+  Rect visible;        // What shows of that view, which can be more than the picture.
+  float cornerRadius;  // Of the visible part.
+};
+
 // The gesture engine together with the pages React has mounted. It works out where every page goes, so a shell only applies the numbers.
 class ViewerCore {
  public:
@@ -77,26 +85,43 @@ class ViewerCore {
   void setViewport(Size size, Insets insets, bool rtl);
   // Takes what React says about the list and the pages it has mounted, after every commit, and changes what frame() returns. With the last revision only the pages count. With another one the viewer stays with its photo wherever that is now. If the photo was not mounted at the last call, it moves as far as the nearest page that stayed, which can end at a photo beside it, or to focusIndex when no page stayed. A new jump starts at time, on the clock of the touches.
   void syncPages(const Commit& commit, const MountedPage* pages, int32_t count, double time);
+  // Opens the current photo from its thumbnail, or like Engine::openWithoutTrigger when that counts as none. setViewport and a syncPages with the page of this photo have to come first. A picture whose shape is off by more than 1 percent counts as the largest crop of its shape from the middle of the photo, or of the page for content that fills it.
+  void openFrom(const Thumbnail& thumbnail, double time);
+  // Where the close lands, or null when there is no thumbnail. Counts only between CloseRequested and the next frame, like Engine::setCloseTarget.
+  void setCloseTarget(const Thumbnail* thumbnail);
+  // The size of the thumbnail's picture, for a page that shows it without a flight. The two calls above take it from their thumbnail. A photo has the shape of its picture as long as React gives no size. The page keeps the picture through commits until React unmounts it, and a page that is not mounted takes none.
+  void setPicture(int32_t index, Size picture);
   // Fills position and returns true when the photo or the revision is another one than at the last true, or when the strip rests there now and did not at the last true. Without photos there is no position. A shell asks after every syncPages and after every frame, because a jump without an animation needs no frame.
   bool takePosition(Position& position);
   // The last revision taken. The index of an event counts in its list, as long as a shell reads the events after every call.
   int32_t revision() const;
   // Rebuilt from the engine on every call.
   const ShellFrame& frame();
+  // Where the thumbnail's picture goes until the photo has drawn, in the coordinates of PageBox::bounds. Without an area when the page has no picture. It can change with every call above that takes something, but not with the frames of a flight.
+  Rect pictureRect(int32_t index) const;
 
  private:
+  // A mounted page with what a shell measured for its photo.
+  struct Page : MountedPage {
+    Size picture;  // Of its thumbnail, 0 for none.
+  };
+
   // Finds the current photo in the list of a new revision, with the pages of the commit before, and tells the engine.
-  void takeList(const Commit& commit, const std::vector<MountedPage>& before);
-  // The page of a photo by its number, or null when it is not mounted.
-  const MountedPage* pageOf(int32_t id) const;
+  void takeList(const Commit& commit, const std::vector<Page>& before);
+  // The page of a photo by its number, or null when it is not there.
+  static const Page* pageOf(const std::vector<Page>& pages, int32_t id);
+  // The size the engine takes for a photo: its own, or the one of its picture while that is unknown.
+  static Size sizeOf(const Page& page);
+  // Keeps the picture for the current photo and finds where all of the photo would be drawn around it. Every number is 0 for a thumbnail that counts as none, which the engine takes for none too.
+  TriggerRect takeThumbnail(const Thumbnail& thumbnail);
   // Whether any part of a photo is on the screen. The strip can be off its place with nothing but the gap beside the current page in view.
   bool shows(int32_t index) const;
-  // The part of React's layout that belongs in the fit rect of a page, or the fit rect itself when React has not laid the page out yet.
-  Rect contentFrame(int32_t index, const Rect& fit) const;
+  // The part of React's layout that stands for the whole photo, or where the photo fits while React has not laid the page out.
+  Rect photoRect(int32_t index) const;
   PageBox boxOf(const PageTransform& page) const;
 
   Engine engine_;
-  std::vector<MountedPage> pages_;
+  std::vector<Page> pages_;
   int32_t itemCount_ = 0;
   int32_t revision_ = 0;
   // The position as last taken.

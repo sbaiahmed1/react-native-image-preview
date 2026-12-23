@@ -198,6 +198,9 @@ const std::map<std::string, bool (*)(Handle*, const Numbers&)> kCalls = {
     {"core_sync_pages", syncPages},
     {"core_take_position", call<ipv_core_take_position>},
     {"core_frame", call<ipv_core_frame>},
+    {"core_open_from", call<ipv_core_open_from>},
+    {"core_set_close_target", call<ipv_core_set_close_target>},
+    {"core_set_picture", call<ipv_core_set_picture>},
 };
 
 // The word of a struct at an index.

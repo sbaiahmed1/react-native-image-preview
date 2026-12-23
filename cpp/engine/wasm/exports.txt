@@ -31,6 +31,10 @@ _ipv_core_take_position
 _ipv_core_revision
 _ipv_core_frame
 _ipv_core_frame_size
+_ipv_core_open_from
+_ipv_core_set_close_target
+_ipv_core_set_picture
+_ipv_core_picture_rect
 _ipv_math_spring
 _ipv_math_spring_amplitude
 _ipv_math_decay

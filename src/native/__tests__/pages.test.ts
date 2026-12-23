@@ -272,6 +272,7 @@ function openViewer() {
         index,
         content: { width: 4000, height: 3000 },
         zoomable: true,
+        fillsPage: false,
         contentFrame: { x: 0, y: 275.75, width: 390, height: 292.5 },
       })),
       time

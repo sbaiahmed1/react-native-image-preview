@@ -1,4 +1,4 @@
-import { testModule, THUMBNAIL } from './harness';
+import { SQUARE, testModule, THUMBNAIL, thumbnail } from './harness';
 import { traced } from './trace';
 import { Engine } from '../Engine';
 import { ViewerCore } from '../ViewerCore';
@@ -85,6 +85,7 @@ function mountedPage(index: number, zoomable = true): MountedPage {
     index,
     content: { width: 4000, height: 3000 },
     zoomable,
+    fillsPage: index === 4,
     contentFrame: { x: 0.1, y: 1 / 3, width: 300, height: 225 },
   };
 }
@@ -161,13 +162,13 @@ describe('traces', () => {
   it('writes what a commit says, its time and its pages on the line of its call', () => {
     const { core, lines } = tracedCore(1);
     const before = lines.length;
-    const pages = [mountedPage(1), mountedPage(2, false)];
+    const pages = [mountedPage(4), mountedPage(2, false)];
     core.syncPages(commitAt(1), pages, 0.25);
     const jump = { focusIndex: 3, jumpRevision: 2, jumpAnimated: true };
     core.syncPages({ revision: 4, itemCount: 5, ...jump }, [], 100.123456789);
     const calls = lines.slice(before).filter((l) => l.includes('sync'));
     expect(calls).toEqual([
-      '1 core_sync_pages 1 5 1 0 0 0.25 101 1 4000 3000 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0.1 0.3333333333333333 300 225',
+      '1 core_sync_pages 1 5 1 0 0 0.25 104 4 4000 3000 1 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0 0.1 0.3333333333333333 300 225',
       '1 core_sync_pages 4 5 3 2 1 100.123456789',
     ]);
   });
@@ -191,6 +192,25 @@ describe('traces', () => {
       { index: 4, revision: 1, settled: false },
       call,
       '1 @ 1 4 1 0',
+    ]);
+  });
+
+  it('writes the thumbnails a shell measured', () => {
+    const { core, lines } = tracedCore(1);
+    const before = lines.length;
+    const visible = { ...SQUARE, y: 1 / 3 };
+    core.openFrom(thumbnail(SQUARE, visible), 0.25);
+    core.engine.command(Command.Close, 0, 1);
+    core.setCloseTarget(thumbnail(SQUARE, visible));
+    core.setCloseTarget(null);
+    core.setPicture(2, { width: 96, height: 1 / 3 });
+    const numbers = '20 100 96 96 20 0.3333333333333333 96 96 12';
+    const calls = lines.slice(before).filter((l) => l.includes('core_'));
+    expect(calls).toEqual([
+      `1 core_open_from ${numbers} 0.25`,
+      `1 core_set_close_target 1 ${numbers}`,
+      '1 core_set_close_target 0 0 0 0 0 0 0 0 0 0',
+      '1 core_set_picture 2 96 0.3333333333333333',
     ]);
   });
 
@@ -328,6 +348,7 @@ describe('traces', () => {
     const shell = tracedCore(1);
     const calls = shell.lines.length;
     shell.core.revision();
+    shell.core.pictureRect(0);
     expect(shell.lines).toHaveLength(calls);
   });
 

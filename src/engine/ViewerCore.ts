@@ -8,15 +8,28 @@ import {
   type MountedPage,
   type PageBox,
   type Position,
+  type Rect,
   type ShellFrame,
+  type Size,
+  type Thumbnail,
   type TransitionPhase,
 } from './types';
 
 /** How many numbers one page takes in the scratch memory, and how many pages fit. */
-const PAGE_NUMBERS = 9;
-const MAX_PAGES = 28;
+const PAGE_NUMBERS = 10;
+const MAX_PAGES = 64;
 /** How many words one box takes in the C++ struct. */
 const BOX_WORDS = 12;
+
+/** The rect that starts at a word of a C++ struct. */
+function rectAt(words: Float32Array, start: number): Rect {
+  return {
+    x: words[start]!,
+    y: words[start + 1]!,
+    width: words[start + 2]!,
+    height: words[start + 3]!,
+  };
+}
 
 /** The engine together with the pages React has mounted. It says where a shell draws each of them. */
 export class ViewerCore {
@@ -56,6 +69,7 @@ export class ViewerCore {
           content.width,
           content.height,
           page.zoomable ? 1 : 0,
+          page.fillsPage ? 1 : 0,
           frame.x,
           frame.y,
           frame.width,
@@ -74,6 +88,54 @@ export class ViewerCore {
       time,
       pages.length
     );
+  }
+
+  /** Opens the current photo from its thumbnail, or like Engine.openWithoutTrigger when that counts as none. setViewport and a syncPages with the page of this photo have to come first. */
+  openFrom(
+    { picture: p, visible: v, cornerRadius }: Thumbnail,
+    time: number
+  ): void {
+    this.x.ipv_core_open_from(
+      this.engine.address,
+      p.x,
+      p.y,
+      p.width,
+      p.height,
+      v.x,
+      v.y,
+      v.width,
+      v.height,
+      cornerRadius,
+      time
+    );
+  }
+
+  /** Where the close lands, or null when there is no thumbnail. Counts only between CloseRequested and the next frame. */
+  setCloseTarget(thumbnail: Thumbnail | null): void {
+    const { address } = this.engine;
+    if (!thumbnail) {
+      this.x.ipv_core_set_close_target(address, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+      return;
+    }
+    const { picture: p, visible: v, cornerRadius } = thumbnail;
+    this.x.ipv_core_set_close_target(
+      address,
+      1,
+      p.x,
+      p.y,
+      p.width,
+      p.height,
+      v.x,
+      v.y,
+      v.width,
+      v.height,
+      cornerRadius
+    );
+  }
+
+  /** The size of the thumbnail's picture, for a page that shows it without a flight. A photo has the shape of its picture as long as React gives no size. */
+  setPicture(index: number, { width, height }: Size): void {
+    this.x.ipv_core_set_picture(this.engine.address, index, width, height);
   }
 
   /** Where the viewer is, when the photo or the revision is another one than in the last answer, or when the strip rests there now and did not then. Otherwise null, and without photos too. A shell asks after every syncPages and after every frame. */
@@ -100,12 +162,7 @@ export class ViewerCore {
       return {
         index: n[w]!,
         pageX: f[w + 1]!,
-        bounds: {
-          x: f[w + 2]!,
-          y: f[w + 3]!,
-          width: f[w + 4]!,
-          height: f[w + 5]!,
-        },
+        bounds: rectAt(f, w + 2),
         x: f[w + 6]!,
         y: f[w + 7]!,
         scaleX: f[w + 8]!,
@@ -131,6 +188,12 @@ export class ViewerCore {
       claim: n[48]! as Claim,
       needsFrame: n[49]! !== 0,
     };
+  }
+
+  /** Where the thumbnail's picture goes until the photo has drawn, in the coordinates of the bounds of a box. Without an area when the page has no picture. */
+  pictureRect(index: number): Rect {
+    const pointer = this.x.ipv_core_picture_rect(this.engine.address, index);
+    return rectAt(new Float32Array(this.x.memory.buffer, pointer, 4), 0);
   }
 
   /** Where a page goes, for one that is on the strip now. */

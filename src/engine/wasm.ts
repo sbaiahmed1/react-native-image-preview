@@ -104,6 +104,39 @@ export interface EngineExports {
   ipv_core_revision(handle: number): number;
   ipv_core_frame(handle: number): number;
   ipv_core_frame_size(): number;
+  ipv_core_open_from(
+    handle: number,
+    px: number,
+    py: number,
+    pw: number,
+    ph: number,
+    vx: number,
+    vy: number,
+    vw: number,
+    vh: number,
+    radius: number,
+    time: number
+  ): void;
+  ipv_core_set_close_target(
+    handle: number,
+    has: number,
+    px: number,
+    py: number,
+    pw: number,
+    ph: number,
+    vx: number,
+    vy: number,
+    vw: number,
+    vh: number,
+    radius: number
+  ): void;
+  ipv_core_set_picture(
+    handle: number,
+    index: number,
+    width: number,
+    height: number
+  ): void;
+  ipv_core_picture_rect(handle: number, index: number): number;
   ipv_math_spring(
     x0: number,
     v0: number,

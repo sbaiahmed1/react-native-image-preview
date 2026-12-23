@@ -1,4 +1,20 @@
-import { makeCore, testModule, THUMBNAIL, type TestCore } from './harness';
+import {
+  ALL,
+  expectRect,
+  FIT,
+  makeCore,
+  NOWHERE,
+  numbersOf,
+  PAGE,
+  pagesOf,
+  secondsOf,
+  shownAt,
+  SQUARE,
+  testModule,
+  thumbnail,
+  THUMBNAIL,
+  type TestCore,
+} from './harness';
 import { ViewerCore } from '../ViewerCore';
 import {
   BackPhase,
@@ -12,11 +28,6 @@ import {
   type ShellFrame,
   type TriggerRect,
 } from '../types';
-
-/** Where a photo of 4000x3000 fits on the screen of makeCore. */
-const FIT: Rect = { x: 0, y: 275.75, width: 390, height: 292.5 };
-const PAGE: Rect = { x: 0, y: 0, width: 390, height: 844 };
-const NOWHERE: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
 /** A thumbnail that is cut on all four sides. */
 const CROPPED: TriggerRect = {
@@ -40,15 +51,8 @@ const pageAt = (contentFrame: Rect): MountedPage => ({
   index: 0,
   content: { width: 4000, height: 3000 },
   zoomable: true,
+  fillsPage: false,
   contentFrame,
-});
-
-/** Where content shows on its page, for the rect React laid it out at. */
-const shownAt = (box: PageBox, laidOut: Rect): Rect => ({
-  x: box.x + (laidOut.x - box.bounds.x) * box.scaleX,
-  y: box.y + (laidOut.y - box.bounds.y) * box.scaleY,
-  width: laidOut.width * box.scaleX,
-  height: laidOut.height * box.scaleY,
 });
 
 /** Where the engine shows a rect of the fitted photo on its page. */
@@ -66,21 +70,6 @@ const middleOf = ({ x, y, width, height }: Rect) => ({
   x: x + width / 2,
   y: y + height / 2,
 });
-
-const expectRect = (actual: Rect, expected: Rect) => {
-  for (const side of ['x', 'y', 'width', 'height'] as const) {
-    expect(actual[side]).toBeCloseTo(expected[side], 2);
-  }
-};
-
-/** Every number in a value, however deep. */
-const numbersOf = (value: unknown): number[] => {
-  if (typeof value === 'number') return [value];
-  if (typeof value !== 'object' || value === null) return [];
-  return Object.values(value).flatMap(numbersOf);
-};
-
-const secondsOf = (core: TestCore) => core.touches.now / 1000;
 
 describe('shell frame', () => {
   it('puts the content where React laid it out when nothing moves', () => {
@@ -825,10 +814,10 @@ describe('shell frame', () => {
     const pages = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ ...pageAt(FIT), index }));
     viewer.setViewport(390, 844);
-    const commit = { ...FIRST, itemCount: 28, focusIndex: 27 };
-    viewer.syncPages(commit, pages(28), 0);
-    expect(viewer.engine.fitInfo(27).fit).toEqual(FIT);
-    expect(() => viewer.syncPages(FIRST, pages(29), 0)).toThrow(RangeError);
+    const commit = { ...FIRST, itemCount: 64, focusIndex: 63 };
+    viewer.syncPages(commit, pages(64), 0);
+    expect(viewer.engine.fitInfo(63).fit).toEqual(FIT);
+    expect(() => viewer.syncPages(FIRST, pages(65), 0)).toThrow(RangeError);
     viewer.destroy();
   });
 
@@ -842,6 +831,11 @@ describe('shell frame', () => {
     expect(() => viewer.syncPages(FIRST, [], 0)).toThrow(message);
     expect(() => viewer.takePosition()).toThrow(message);
     expect(() => viewer.revision()).toThrow(message);
+    const from = thumbnail(SQUARE);
+    expect(() => viewer.openFrom(from, 0)).toThrow(message);
+    expect(() => viewer.setCloseTarget(from)).toThrow(message);
+    expect(() => viewer.setPicture(0, SQUARE)).toThrow(message);
+    expect(() => viewer.pictureRect(0)).toThrow(message);
   });
 });
 
@@ -1015,11 +1009,6 @@ describe('React commits', () => {
     });
   });
 
-  const ALL: Array<[id: number, index: number]> = [0, 1, 2, 3, 4].map((i) => [
-    100 + i,
-    i,
-  ]);
-
   /** Every frame and event of a motion, with something done before each frame. */
   const play = (
     move: (core: TestCore) => void,
@@ -1097,6 +1086,20 @@ describe('React commits', () => {
         'a close out of the screen',
         ({ touches }) => touches.drag([195, 400], [195, 460], 50),
       ],
+      [
+        'the opening of a photo without a size',
+        (core) => {
+          core.sync(5, ALL, { sizes: { 2: [0, 0] } });
+          core.openFrom(thumbnail(SQUARE), 0);
+        },
+      ],
+      [
+        'the closing of a photo without a size',
+        (core) => {
+          core.sync(5, ALL, { sizes: { 2: [0, 0] } });
+          core.closeInto(thumbnail(SQUARE));
+        },
+      ],
     ])('goes on with %s as if no commit came', (__, move) => {
       const alone = play(move);
       expect(play(move, (core) => core[commit](5, ALL))).toEqual(alone);
@@ -1104,12 +1107,6 @@ describe('React commits', () => {
     });
   });
 
-  /** Pages from the number of each photo to its index. */
-  const pagesOf = (indexes: Record<number, number>) =>
-    Object.entries(indexes).map(([id, index]): [number, number] => [
-      Number(id),
-      index,
-    ]);
   const indexesSent = (core: TestCore) =>
     core.eventsOf(EventType.IndexChanged).map((event) => event.index);
 

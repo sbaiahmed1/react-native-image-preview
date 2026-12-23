@@ -10,10 +10,10 @@ using namespace imagepreview;
 namespace {
 
 constexpr int32_t kScratchSamples = 64;
-constexpr int32_t kScratchNumbers = kScratchSamples * 4;
 // The numbers of one mounted page, in the order of the struct.
-constexpr int32_t kPageNumbers = 9;
-constexpr int32_t kScratchPages = kScratchNumbers / kPageNumbers;
+constexpr int32_t kPageNumbers = 10;
+constexpr int32_t kScratchPages = 64;
+constexpr int32_t kScratchNumbers = std::max(kScratchSamples * 4, kScratchPages * kPageNumbers);
 
 // What takePosition returned, and the position it filled.
 struct TakenPosition {
@@ -28,6 +28,7 @@ struct Handle {
   FitInfo fit{};
   Vec2 velocity{};
   TakenPosition taken{};
+  Rect pictureRect{};
 
   explicit Handle(Platform platform) : core(platform) {}
 };
@@ -37,6 +38,10 @@ Platform toPlatform(int32_t value) {
 }
 
 bool fitsInt32(double value) { return std::isfinite(value) && std::abs(value) <= 2147483647.0; }
+
+Thumbnail toThumbnail(float px, float py, float pw, float ph, float vx, float vy, float vw, float vh, float radius) {
+  return Thumbnail{Rect{px, py, pw, ph}, Rect{vx, vy, vw, vh}, radius};
+}
 
 TriggerRect toTrigger(float dx, float dy, float dw, float dh, float cx, float cy, float cw, float ch, float radius) {
   return TriggerRect{Rect{dx, dy, dw, dh}, Rect{cx, cy, cw, ch}, radius};
@@ -156,8 +161,12 @@ void ipv_core_sync_pages(Handle* h, int32_t revision, int32_t item_count, int32_
     const double* p = h->scratch + i * kPageNumbers;
     if (!fitsInt32(p[0]) || !fitsInt32(p[1])) continue;
     const auto length = [p](int32_t k) { return static_cast<float>(p[k]); };
-    pages[n++] = MountedPage{static_cast<int32_t>(p[0]), static_cast<int32_t>(p[1]), Size{length(2), length(3)},
-                             p[4] != 0 ? 1 : 0, Rect{length(5), length(6), length(7), length(8)}};
+    pages[n++] = MountedPage{static_cast<int32_t>(p[0]),
+                             static_cast<int32_t>(p[1]),
+                             Size{length(2), length(3)},
+                             p[4] != 0 ? 1 : 0,
+                             p[5] != 0 ? 1 : 0,
+                             Rect{length(6), length(7), length(8), length(9)}};
   }
   h->core.syncPages(Commit{revision, item_count, focus_index, jump_revision, jump_animated}, pages, n, time);
 }
@@ -173,6 +182,26 @@ int32_t ipv_core_revision(Handle* h) { return h->core.revision(); }
 const ShellFrame* ipv_core_frame(Handle* h) { return &h->core.frame(); }
 
 int32_t ipv_core_frame_size() { return static_cast<int32_t>(sizeof(ShellFrame)); }
+
+void ipv_core_open_from(Handle* h, float px, float py, float pw, float ph, float vx, float vy, float vw, float vh,
+                        float radius, double time) {
+  h->core.openFrom(toThumbnail(px, py, pw, ph, vx, vy, vw, vh, radius), time);
+}
+
+void ipv_core_set_close_target(Handle* h, int32_t has, float px, float py, float pw, float ph, float vx, float vy,
+                               float vw, float vh, float radius) {
+  const Thumbnail target = toThumbnail(px, py, pw, ph, vx, vy, vw, vh, radius);
+  h->core.setCloseTarget(has != 0 ? &target : nullptr);
+}
+
+void ipv_core_set_picture(Handle* h, int32_t index, float width, float height) {
+  h->core.setPicture(index, Size{width, height});
+}
+
+const Rect* ipv_core_picture_rect(Handle* h, int32_t index) {
+  h->pictureRect = h->core.pictureRect(index);
+  return &h->pictureRect;
+}
 
 double ipv_math_spring(double x0, double v0, double t, double response, double damping) {
   return springValue(x0, v0, t, response, damping);

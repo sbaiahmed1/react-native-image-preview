@@ -5,6 +5,7 @@ import { Engine } from '../Engine';
 import { ViewerCore } from '../ViewerCore';
 import { loadEngineModuleSync, type EngineModule } from '../wasm';
 import {
+  Command,
   Platform,
   PointerPhase,
   type EngineConfig,
@@ -17,6 +18,7 @@ import {
   type Rect,
   type ShellFrame,
   type Size,
+  type Thumbnail,
   type TriggerRect,
 } from '../types';
 
@@ -28,6 +30,19 @@ export const THUMBNAIL: TriggerRect = {
   clip: { x: 20, y: 100, width: 120, height: 90 },
   cornerRadius: 12,
 };
+
+/** Where a photo of 4000x3000 fits on the screen of makeCore, and its whole page. */
+export const FIT: Rect = { x: 0, y: 275.75, width: 390, height: 292.5 };
+export const PAGE: Rect = { x: 0, y: 0, width: 390, height: 844 };
+export const NOWHERE: Rect = { x: 0, y: 0, width: 0, height: 0 };
+
+/** The picture of a square thumbnail on the screen. */
+export const SQUARE: Rect = { x: 20, y: 100, width: 96, height: 96 };
+
+/** A thumbnail as a shell measures it. All of its picture shows unless visible says less. */
+export function thumbnail(picture: Rect, visible = picture): Thumbnail {
+  return { picture, visible, cornerRadius: 12 };
+}
 
 const WASM_PATH = join(__dirname, '../../../cpp/engine/build/wasm/engine.wasm');
 const TRACES_PATH = join(__dirname, '../../../cpp/engine/build/traces');
@@ -115,6 +130,8 @@ export interface CoreOptions {
   rtl?: boolean;
   /** The sizes of the first photos, 0 while unknown. The others have 4000x3000. */
   sizes?: Array<[number, number]>;
+  /** The photos that are custom pages, which fill theirs. */
+  fills?: number[];
   /** The pages React has mounted, all of them by default. */
   mounted?: number[];
 }
@@ -125,11 +142,12 @@ export function makeCore({
   index = 0,
   rtl = false,
   sizes = [],
+  fills = [],
   mounted = Array.from({ length: count }, (_, i) => i),
 }: CoreOptions = {}): TestCore {
   const viewer = new ViewerCore(engineModule());
   live.push(viewer.engine);
-  const core = new TestCore(viewer, rtl, [...sizes]);
+  const core = new TestCore(viewer, rtl, [...sizes], fills);
   core.setViewport(390, 844);
   core.edit(
     count,
@@ -144,6 +162,45 @@ export interface CommitOptions {
   focus?: number;
   /** Sizes that have become known. Photo i has the id 100 + i. */
   sizes?: Record<number, [number, number]>;
+}
+
+/** The pages of a makeCore with five photos. */
+export const ALL: Array<[id: number, index: number]> = [0, 1, 2, 3, 4].map(
+  (i) => [100 + i, i]
+);
+
+/** Pages from the number of each photo to its index. */
+export function pagesOf(
+  indexes: Record<number, number>
+): Array<[id: number, index: number]> {
+  return Object.entries(indexes).map(([id, index]) => [Number(id), index]);
+}
+
+export function secondsOf(core: TestCore): number {
+  return core.touches.now / 1000;
+}
+
+/** Where content shows on its page, for the rect React laid it out at. */
+export function shownAt(box: PageBox, laidOut: Rect): Rect {
+  return {
+    x: box.x + (laidOut.x - box.bounds.x) * box.scaleX,
+    y: box.y + (laidOut.y - box.bounds.y) * box.scaleY,
+    width: laidOut.width * box.scaleX,
+    height: laidOut.height * box.scaleY,
+  };
+}
+
+export function expectRect(actual: Rect, expected: Rect): void {
+  for (const side of ['x', 'y', 'width', 'height'] as const) {
+    expect(actual[side]).toBeCloseTo(expected[side], 2);
+  }
+}
+
+/** Every number in a value, however deep. */
+export function numbersOf(value: unknown): number[] {
+  if (typeof value === 'number') return [value];
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.values(value).flatMap(numbersOf);
 }
 
 /** Where React lays a photo out: contained in the page, or over all of it while its size is unknown. */
@@ -395,7 +452,8 @@ export class TestCore {
   constructor(
     readonly viewer: ViewerCore,
     private readonly rtl: boolean,
-    private readonly sizes: Array<[number, number]>
+    private readonly sizes: Array<[number, number]>,
+    private readonly fills: number[]
   ) {
     this.engine = viewer.engine;
     this.touches = new TestEngine(viewer.engine, 0, 0, 10);
@@ -434,10 +492,12 @@ export class TestCore {
     this.viewer.syncPages(
       { ...this.last, itemCount: count, focusIndex: focus },
       pages.map(([id, index]) => {
-        const [w, h] = this.sizes[id - 100] ?? [4000, 3000];
+        const fillsPage = this.fills.includes(id - 100);
+        const known = this.sizes[id - 100] ?? [4000, 3000];
+        const [w, h] = fillsPage ? [0, 0] : known;
         const content = { width: w, height: h };
         const contentFrame = fitRect({ width, height }, content);
-        return { id, index, content, zoomable: true, contentFrame };
+        return { id, index, content, zoomable: true, fillsPage, contentFrame };
       }),
       this.touches.now / 1000
     );
@@ -449,6 +509,24 @@ export class TestCore {
 
   revision(): number {
     return this.viewer.revision();
+  }
+
+  openFrom(from: Thumbnail, seconds: number): void {
+    this.viewer.openFrom(from, seconds);
+  }
+
+  /** Asks for the close and says where it lands. */
+  closeInto(target: Thumbnail | null): void {
+    this.engine.command(Command.Close, 0, secondsOf(this));
+    this.viewer.setCloseTarget(target);
+  }
+
+  setPicture(index: number, picture: Size): void {
+    this.viewer.setPicture(index, picture);
+  }
+
+  pictureRect(index: number): Rect {
+    return this.viewer.pictureRect(index);
   }
 
   /** Pinches a photo at fit to a scale, around the middle of the screen. */
