@@ -800,6 +800,10 @@ bool Engine::frame(double time) {
 
 const Output& Engine::output() const { return state_->output; }
 
+PageTransform Engine::pageTransform(int32_t index) const { return state_->restingTransform(index); }
+
+float Engine::pageX(int32_t index) const { return state_->pager.pageX(index); }
+
 int32_t Engine::eventCount() const { return state_->eventCount; }
 
 const Event& Engine::eventAt(int32_t index) const {

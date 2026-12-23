@@ -63,6 +63,11 @@ export enum Claim {
   Declined = 2,
 }
 
+export interface Size {
+  width: number;
+  height: number;
+}
+
 export interface Rect {
   x: number;
   y: number;
@@ -132,6 +137,57 @@ export interface PointerSample {
   x: number;
   y: number;
   time: number;
+}
+
+/** One page React has mounted. */
+export interface MountedPage {
+  /** Stays the same for as long as React keeps the page's view. */
+  id: number;
+  index: number;
+  /** The photo's own size, 0 while unknown. */
+  content: Size;
+  zoomable: boolean;
+  /** Where React laid the content out in the page. */
+  contentFrame: Rect;
+}
+
+/** Where a page's container goes. */
+export interface PageBox {
+  index: number;
+  /** Where the page's left edge shows on the screen. */
+  pageX: number;
+  /** The part that shows, in the coordinates React laid the content out in. */
+  bounds: Rect;
+  /** Where the top left corner of bounds shows in the page. */
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+  /** In bounds coordinates. */
+  cornerRadius: number;
+  /** Whether content outside bounds must not show. */
+  clips: boolean;
+}
+
+/** Everything a shell draws for one frame. */
+export interface ShellFrame {
+  currentIndex: number;
+  pageCount: number;
+  /** Always three entries, only the first `pageCount` are in use. */
+  pages: PageBox[];
+  backdropOpacity: number;
+  chromeOpacity: number;
+  contentOpacity: number;
+  pagerPosition: number;
+  /** The scale and translation of the current page. */
+  scale: number;
+  translateX: number;
+  translateY: number;
+  dismissProgress: number;
+  transitionProgress: number;
+  transitionPhase: TransitionPhase;
+  claim: Claim;
+  needsFrame: boolean;
 }
 
 export interface EngineConfig {
@@ -223,3 +279,4 @@ export const CONFIG_KEYS: Record<keyof EngineConfig, number> = {
 
 export const OUTPUT_SIZE = 112;
 export const EVENT_SIZE = 24;
+export const SHELL_FRAME_SIZE = 200;

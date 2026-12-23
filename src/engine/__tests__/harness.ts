@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { traced } from './trace';
 import { Engine } from '../Engine';
+import { ViewerCore } from '../ViewerCore';
 import { loadEngineModuleSync, type EngineModule } from '../wasm';
 import {
   Platform,
@@ -10,7 +11,11 @@ import {
   type EngineEvent,
   type EngineOutput,
   type EventType,
+  type PageBox,
   type PageTransform,
+  type Rect,
+  type ShellFrame,
+  type Size,
   type TriggerRect,
 } from '../types';
 
@@ -46,7 +51,7 @@ export function testModule(): EngineModule {
   return cachedModule;
 }
 
-/** The module of makeEngine. With ENGINE_TRACES=1 it records its calls, and scripts/replay-engine.sh replays them. */
+/** The module of makeEngine and makeCore. With ENGINE_TRACES=1 it records its calls, and scripts/replay-engine.sh replays them. */
 function engineModule(): EngineModule {
   if (!recording) return testModule();
   recordedModule ??= traced(testModule(), (line) => trace.push(line));
@@ -101,6 +106,49 @@ export function makeEngine(options: EngineOptions = {}): TestEngine {
   const slop =
     options.config?.touchSlop ?? (platform === Platform.Android ? 8 : 10);
   return new TestEngine(engine, width, height, slop);
+}
+
+export interface CoreOptions {
+  count?: number;
+  index?: number;
+  rtl?: boolean;
+  /** The sizes of the first photos, 0 while unknown. The others have 4000x3000. */
+  sizes?: Array<[number, number]>;
+  /** The pages React has mounted, all of them by default. */
+  mounted?: number[];
+}
+
+/** A viewer on a 390x844 screen, with pages that React has laid out for it. The page of photo i has the id 100 + i. */
+export function makeCore({
+  count = 5,
+  index = 0,
+  rtl = false,
+  sizes = [],
+  mounted = Array.from({ length: count }, (_, i) => i),
+}: CoreOptions = {}): TestCore {
+  const viewer = new ViewerCore(engineModule());
+  live.push(viewer.engine);
+  const core = new TestCore(viewer, index, rtl, sizes);
+  core.setViewport(390, 844);
+  core.sync(
+    count,
+    mounted.map((i) => [100 + i, i])
+  );
+  return core;
+}
+
+/** Where React lays a photo out: contained in the page, or over all of it while its size is unknown. */
+function fitRect(page: Size, photo: Size): Rect {
+  if (photo.width === 0 || photo.height === 0) return { x: 0, y: 0, ...page };
+  const scale = Math.min(page.width / photo.width, page.height / photo.height);
+  const width = photo.width * scale;
+  const height = photo.height * scale;
+  return {
+    x: (page.width - width) / 2,
+    y: (page.height - height) / 2,
+    width,
+    height,
+  };
 }
 
 function lerp(a: number, b: number, f: number): number {
@@ -311,5 +359,63 @@ export class TestEngine {
 
   private drain(): void {
     this.events.push(...this.engine.drainEvents());
+  }
+}
+
+/** A ViewerCore with React's commits and with touches. */
+export class TestCore {
+  readonly engine: Engine;
+  /** Touches and time on the same engine. */
+  readonly touches: TestEngine;
+
+  constructor(
+    readonly viewer: ViewerCore,
+    private readonly initialIndex: number,
+    private readonly rtl: boolean,
+    private readonly sizes: Array<[number, number]>
+  ) {
+    this.engine = viewer.engine;
+    this.touches = new TestEngine(viewer.engine, 0, 0, 10);
+  }
+
+  /** Changes the screen. What React laid out stays as it is until the next sync. */
+  setViewport(width: number, height: number): void {
+    this.touches.width = width;
+    this.touches.height = height;
+    this.viewer.setViewport(width, height, this.rtl);
+  }
+
+  /** A React commit with these pages mounted, laid out for the current screen. */
+  sync(count: number, pages: Array<[id: number, index: number]>): void {
+    const { width, height } = this.touches;
+    this.viewer.syncPages(
+      count,
+      this.initialIndex,
+      pages.map(([id, index]) => {
+        const [w, h] = this.sizes[id - 100] ?? [4000, 3000];
+        const content = { width: w, height: h };
+        const contentFrame = fitRect({ width, height }, content);
+        return { id, index, content, zoomable: true, contentFrame };
+      })
+    );
+  }
+
+  /** Pinches a photo at fit to a scale, around the middle of the screen. */
+  zoomTo(scale: number): void {
+    const { width, height } = this.touches;
+    this.touches.pinch([width / 2, height / 2], 100, 100 * scale, 300);
+    this.touches.settle();
+  }
+
+  frame(): ShellFrame {
+    return this.viewer.frame();
+  }
+
+  box(index: number): PageBox {
+    return this.viewer.box(index);
+  }
+
+  eventsOf(type: EventType): EngineEvent[] {
+    return this.touches.eventsOf(type);
   }
 }

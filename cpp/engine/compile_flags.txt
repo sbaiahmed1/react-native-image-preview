@@ -6,3 +6,4 @@
 -Wall
 -Wextra
 -Iinclude
+-I../shell/include

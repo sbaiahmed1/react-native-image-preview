@@ -37,8 +37,10 @@ class Pager {
 
   float position() const { return static_cast<float>(position_); }
   int32_t index() const { return target_; }
+  // Where the left edge of any page shows on the screen, exact in a long list too.
+  float pageX(int32_t index) const;
   // Points the strip shows away from its page at rest, in the direction of the finger.
-  float pushed() const;
+  float pushed() const { return pageX(target_); }
   bool animating() const { return animating_; }
   bool dragging() const { return dragging_; }
 

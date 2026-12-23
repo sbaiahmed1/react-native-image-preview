@@ -1,5 +1,11 @@
 import { makeEngine, testModule } from './harness';
-import { OUTPUT_SIZE, EVENT_SIZE, TransitionPhase, Claim } from '../types';
+import {
+  OUTPUT_SIZE,
+  EVENT_SIZE,
+  SHELL_FRAME_SIZE,
+  TransitionPhase,
+  Claim,
+} from '../types';
 import { readEngineSizes } from '../wasm';
 
 describe('engine module', () => {
@@ -7,6 +13,7 @@ describe('engine module', () => {
     expect(readEngineSizes(testModule())).toEqual({
       output: OUTPUT_SIZE,
       event: EVENT_SIZE,
+      shellFrame: SHELL_FRAME_SIZE,
     });
   });
 

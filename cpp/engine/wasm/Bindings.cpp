@@ -3,25 +3,33 @@
 
 #include "../src/Physics.h"
 #include "imagepreview/Engine.h"
+#include "imagepreview/ViewerCore.h"
 
 using namespace imagepreview;
 
 namespace {
 
 constexpr int32_t kScratchSamples = 64;
+constexpr int32_t kScratchNumbers = kScratchSamples * 4;
+// The numbers of one mounted page, in the order of the struct.
+constexpr int32_t kPageNumbers = 9;
+constexpr int32_t kScratchPages = kScratchNumbers / kPageNumbers;
 
 struct Handle {
-  Engine engine;
-  double scratch[kScratchSamples * 4]{};
+  ViewerCore core;
+  Engine& engine = core.engine();
+  double scratch[kScratchNumbers]{};
   FitInfo fit{};
   Vec2 velocity{};
 
-  explicit Handle(Platform platform) : engine(platform) {}
+  explicit Handle(Platform platform) : core(platform) {}
 };
 
 Platform toPlatform(int32_t value) {
   return value == 1 ? Platform::Android : value == 2 ? Platform::Web : Platform::IOS;
 }
+
+bool fitsInt32(double value) { return std::isfinite(value) && std::abs(value) <= 2147483647.0; }
 
 TriggerRect toTrigger(float dx, float dy, float dw, float dh, float cx, float cy, float cw, float ch, float radius) {
   return TriggerRect{Rect{dx, dy, dw, dh}, Rect{cx, cy, cw, ch}, radius};
@@ -67,7 +75,7 @@ void ipv_pointer(Handle* h, int32_t phase, int32_t count) {
   int32_t n = 0;
   for (int32_t i = 0; i < std::clamp(count, 0, kScratchSamples); i++) {
     const double* s = h->scratch + i * 4;
-    if (!std::isfinite(s[0]) || std::abs(s[0]) > 2147483647.0) continue;
+    if (!fitsInt32(s[0])) continue;
     samples[n++] = PointerSample{static_cast<int32_t>(s[0]), static_cast<float>(s[1]), static_cast<float>(s[2]), s[3]};
   }
   h->engine.pointer(static_cast<PointerPhase>(std::clamp(phase, 0, 3)), samples, n);
@@ -127,6 +135,28 @@ const Vec2* ipv_release_velocity(Handle* h) {
   h->velocity = h->engine.lastReleaseVelocity();
   return &h->velocity;
 }
+
+void ipv_core_set_viewport(Handle* h, float width, float height, int32_t rtl) {
+  h->core.setViewport(Size{width, height}, Insets{0, 0, 0, 0}, rtl != 0);
+}
+
+// Takes the pages from the scratch memory.
+void ipv_core_sync_pages(Handle* h, int32_t item_count, int32_t initial_index, int32_t count) {
+  MountedPage pages[kScratchPages];
+  int32_t n = 0;
+  for (int32_t i = 0; i < std::clamp(count, 0, kScratchPages); i++) {
+    const double* p = h->scratch + i * kPageNumbers;
+    if (!fitsInt32(p[0]) || !fitsInt32(p[1])) continue;
+    const auto length = [p](int32_t k) { return static_cast<float>(p[k]); };
+    pages[n++] = MountedPage{static_cast<int32_t>(p[0]), static_cast<int32_t>(p[1]), Size{length(2), length(3)},
+                             p[4] != 0 ? 1 : 0, Rect{length(5), length(6), length(7), length(8)}};
+  }
+  h->core.syncPages(item_count, initial_index, pages, n);
+}
+
+const ShellFrame* ipv_core_frame(Handle* h) { return &h->core.frame(); }
+
+int32_t ipv_core_frame_size() { return static_cast<int32_t>(sizeof(ShellFrame)); }
 
 double ipv_math_spring(double x0, double v0, double t, double response, double damping) {
   return springValue(x0, v0, t, response, damping);

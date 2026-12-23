@@ -1,4 +1,4 @@
-// Replays the calls the tests recorded on a native build of the engine, and compares every output and event. src/engine/__tests__/trace.ts describes the lines of a trace.
+// Replays the calls the tests recorded on a native build of the engine, and compares every output, event and shell frame. src/engine/__tests__/trace.ts describes the lines of a trace.
 
 #include <algorithm>
 #include <cmath>
@@ -67,6 +67,60 @@ constexpr Field kEventFields[] = {
 };
 static_assert(sizeof(Event) == std::size(kEventFields) * 4);
 
+constexpr Field kFrameFields[] = {
+    {"currentIndex", true},
+    {"pageCount", true},
+    {"pages[0].index", true},
+    {"pages[0].pageX", false},
+    {"pages[0].bounds.x", false},
+    {"pages[0].bounds.y", false},
+    {"pages[0].bounds.width", false},
+    {"pages[0].bounds.height", false},
+    {"pages[0].x", false},
+    {"pages[0].y", false},
+    {"pages[0].scaleX", false},
+    {"pages[0].scaleY", false},
+    {"pages[0].cornerRadius", false},
+    {"pages[0].clips", true},
+    {"pages[1].index", true},
+    {"pages[1].pageX", false},
+    {"pages[1].bounds.x", false},
+    {"pages[1].bounds.y", false},
+    {"pages[1].bounds.width", false},
+    {"pages[1].bounds.height", false},
+    {"pages[1].x", false},
+    {"pages[1].y", false},
+    {"pages[1].scaleX", false},
+    {"pages[1].scaleY", false},
+    {"pages[1].cornerRadius", false},
+    {"pages[1].clips", true},
+    {"pages[2].index", true},
+    {"pages[2].pageX", false},
+    {"pages[2].bounds.x", false},
+    {"pages[2].bounds.y", false},
+    {"pages[2].bounds.width", false},
+    {"pages[2].bounds.height", false},
+    {"pages[2].x", false},
+    {"pages[2].y", false},
+    {"pages[2].scaleX", false},
+    {"pages[2].scaleY", false},
+    {"pages[2].cornerRadius", false},
+    {"pages[2].clips", true},
+    {"backdropOpacity", false},
+    {"chromeOpacity", false},
+    {"contentOpacity", false},
+    {"pagerPosition", false},
+    {"scale", false},
+    {"translateX", false},
+    {"translateY", false},
+    {"dismissProgress", false},
+    {"transitionProgress", false},
+    {"transitionPhase", true},
+    {"claim", true},
+    {"needsFrame", true},
+};
+static_assert(sizeof(ShellFrame) == std::size(kFrameFields) * 4);
+
 // Makes an int32 of a number the way WebAssembly does it for JavaScript.
 int32_t toInt32(double value) {
   if (!std::isfinite(value)) return 0;
@@ -105,6 +159,15 @@ bool pointer(Handle* handle, const Numbers& numbers) {
   return true;
 }
 
+// The line has the number of photos, the first index and the pages, which the function also takes from the scratch memory.
+bool syncPages(Handle* handle, const Numbers& numbers) {
+  if (numbers.size() % kPageNumbers != 2 || numbers.size() > kScratchPages * kPageNumbers + 2) return false;
+  std::copy(numbers.begin() + 2, numbers.end(), ipv_scratch(handle));
+  const int32_t count = static_cast<int32_t>(numbers.size() / kPageNumbers);
+  ipv_core_sync_pages(handle, toInt32(numbers[0]), toInt32(numbers[1]), count);
+  return true;
+}
+
 // Every call a trace can have, besides create and destroy.
 const std::map<std::string, bool (*)(Handle*, const Numbers&)> kCalls = {
     {"set_config", call<ipv_set_config>},
@@ -124,6 +187,9 @@ const std::map<std::string, bool (*)(Handle*, const Numbers&)> kCalls = {
     {"wheel", call<ipv_wheel>},
     {"frame", call<ipv_frame>},
     {"clear_events", call<ipv_clear_events>},
+    {"core_set_viewport", call<ipv_core_set_viewport>},
+    {"core_sync_pages", syncPages},
+    {"core_frame", call<ipv_core_frame>},
 };
 
 // The word of a struct at an index.
@@ -143,7 +209,7 @@ bool same(double recorded, double native, bool isInt) {
   return std::abs(native - recorded) <= 0.001 + 1e-6 * std::abs(recorded);
 }
 
-// "<engine> <name> <numbers>", where the name is a call, "=" for an output or "!" for an event.
+// "<engine> <name> <numbers>", where the name is a call, "=" for an output, "!" for an event or "#" for a shell frame.
 struct Line {
   int32_t engine = 0;
   std::string name;
@@ -179,7 +245,7 @@ class Replay {
     for (std::string text; std::getline(file, text);) {
       line_++;
       if (!line.read(text)) fail("not a line of a trace");
-      if (line.name == "=" || line.name == "!") {
+      if (line.name == "=" || line.name == "!" || line.name == "#") {
         expect(line);
       } else {
         compareLastCall();
@@ -229,6 +295,7 @@ class Replay {
     if (known == kCalls.end()) fail("unknown call " + line.name);
     if (!known->second(found->second.handle, line.numbers)) fail("wrong arguments for " + line.name);
     last_ = &found->second;
+    readsFrame_ = line.name == "core_frame";
   }
 
   // Takes what the trace says about the last call.
@@ -236,11 +303,15 @@ class Replay {
     const auto found = engines_.find(line.engine);
     if (last_ == nullptr || found == engines_.end() || &found->second != last_) fail("not the engine of the last call");
     const bool isOutput = line.name == "=";
-    if (line.numbers.size() != (isOutput ? std::size(kOutputFields) : std::size(kEventFields))) fail("wrong length");
+    const bool isEvent = line.name == "!";
+    const size_t length = isOutput  ? std::size(kOutputFields)
+                          : isEvent ? std::size(kEventFields)
+                                    : std::size(kFrameFields);
+    if (line.numbers.size() != length) fail("wrong length");
     if (isOutput) {
       last_->output = line.numbers;
     } else {
-      events_.push_back(line.numbers);
+      (isEvent ? events_ : frames_).push_back(line.numbers);
     }
   }
 
@@ -255,8 +326,14 @@ class Replay {
       compare("event " + std::to_string(i) + " ", kEventFields, events_[i], event);
     }
     last_->events = count;
+    // An output that did not change is not written, but every read of the frame is.
+    const size_t reads = readsFrame_ ? 1 : 0;
+    if (frames_.size() != reads) differs("frame count", frames_.size(), reads);
+    if (readsFrame_ && !frames_.empty()) compare("frame ", kFrameFields, frames_[0], ipv_core_frame(last_->handle));
     last_ = nullptr;
+    readsFrame_ = false;
     events_.clear();
+    frames_.clear();
   }
 
   void compare(const std::string& prefix, std::span<const Field> fields, const Numbers& recorded, const void* native) {
@@ -284,10 +361,12 @@ class Replay {
   size_t calls_ = 0;
   size_t differences_ = 0;
   std::map<int32_t, ReplayedEngine> engines_;
-  // The engine of the last call, whose output and events are compared once the lines after it are read.
+  // The engine of the last call, whose output, events and frame are compared once the lines after it are read.
   ReplayedEngine* last_ = nullptr;
+  bool readsFrame_ = false;
   size_t callLine_ = 0;
   std::vector<Numbers> events_;
+  std::vector<Numbers> frames_;
 };
 
 }  // namespace

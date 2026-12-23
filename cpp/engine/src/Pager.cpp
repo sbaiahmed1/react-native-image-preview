@@ -96,8 +96,8 @@ void Pager::beginPush() {
   dragStart_ = base_;
 }
 
-float Pager::pushed() const {
-  return static_cast<float>((rtl_ ? 1 : -1) * (position_ - target_) * stride_);
+float Pager::pageX(int32_t index) const {
+  return static_cast<float>((rtl_ ? position_ - index : index - position_) * stride_);
 }
 
 void Pager::dragBy(float dx) {

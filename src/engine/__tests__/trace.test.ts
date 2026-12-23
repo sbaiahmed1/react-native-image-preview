@@ -1,8 +1,16 @@
 import { testModule, THUMBNAIL } from './harness';
 import { traced } from './trace';
 import { Engine } from '../Engine';
+import { ViewerCore } from '../ViewerCore';
 import type { EngineModule } from '../wasm';
-import { Command, Platform, PointerPhase, type EngineOutput } from '../types';
+import {
+  Command,
+  Platform,
+  PointerPhase,
+  type EngineOutput,
+  type MountedPage,
+  type ShellFrame,
+} from '../types';
 
 function tracedEngine(): { e: Engine; lines: string[] } {
   const lines: string[] = [];
@@ -33,6 +41,63 @@ function wordsOf(o: EngineOutput): number[] {
     o.claim,
     o.needsFrame ? 1 : 0,
   ];
+}
+
+/** The frame in the order of the C++ struct. */
+function wordsOfFrame(f: ShellFrame): number[] {
+  return [
+    f.currentIndex,
+    f.pageCount,
+    ...f.pages.flatMap((p) => [
+      p.index,
+      p.pageX,
+      p.bounds.x,
+      p.bounds.y,
+      p.bounds.width,
+      p.bounds.height,
+      p.x,
+      p.y,
+      p.scaleX,
+      p.scaleY,
+      p.cornerRadius,
+      p.clips ? 1 : 0,
+    ]),
+    f.backdropOpacity,
+    f.chromeOpacity,
+    f.contentOpacity,
+    f.pagerPosition,
+    f.scale,
+    f.translateX,
+    f.translateY,
+    f.dismissProgress,
+    f.transitionProgress,
+    f.transitionPhase,
+    f.claim,
+    f.needsFrame ? 1 : 0,
+  ];
+}
+
+/** A page with a photo that React laid out for another screen. */
+function mountedPage(index: number, zoomable = true): MountedPage {
+  return {
+    id: 100 + index,
+    index,
+    content: { width: 4000, height: 3000 },
+    zoomable,
+    contentFrame: { x: 0.1, y: 1 / 3, width: 300, height: 225 },
+  };
+}
+
+function tracedCore(index: number): { core: ViewerCore; lines: string[] } {
+  const lines: string[] = [];
+  const core = new ViewerCore(traced(testModule(), (l) => lines.push(l)));
+  core.setViewport(390, 844, true);
+  core.syncPages(
+    5,
+    index,
+    [0, 1, 2, 3, 4].map((i) => mountedPage(i))
+  );
+  return { core, lines };
 }
 
 /** Starts a pinch and returns what its frames returned. The fingers stay down. */
@@ -86,6 +151,18 @@ describe('traces', () => {
     ]);
   });
 
+  it('writes the pages of a commit on the line of its call', () => {
+    const { core, lines } = tracedCore(1);
+    const before = lines.length;
+    core.syncPages(5, 1, [mountedPage(1), mountedPage(2, false)]);
+    core.syncPages(5, 1, []);
+    const calls = lines.slice(before).filter((l) => !l.startsWith('1 = '));
+    expect(calls).toEqual([
+      '1 core_sync_pages 5 1 101 1 4000 3000 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0.1 0.3333333333333333 300 225',
+      '1 core_sync_pages 5 1',
+    ]);
+  });
+
   it('writes numbers that read back as the same double', () => {
     const { e, lines } = tracedEngine();
     e.wheel(Number.NaN, Infinity, -Infinity, -0, false, 1e-7);
@@ -109,6 +186,62 @@ describe('traces', () => {
     const words = last.split(' ').slice(2).map(Number);
     expect(words.map(Math.fround)).toEqual(wordsOf(e.output()));
     expect(e.output()).toMatchObject(state);
+  });
+
+  it.each<[string, number, (e: Engine) => void, object]>([
+    [
+      'the open flight of the first photo',
+      0,
+      (e) => {
+        e.openFrom(THUMBNAIL, 0);
+        e.frame(0.1);
+      },
+      { transitionPhase: 1, needsFrame: true },
+    ],
+    [
+      'the open flight of a later photo',
+      2,
+      (e) => {
+        e.openFrom(THUMBNAIL, 0);
+        e.frame(0.1);
+      },
+      { currentIndex: 2, pageCount: 3 },
+    ],
+    [
+      'a close in the middle of a page turn',
+      1,
+      (e) => {
+        e.command(Command.Next, 0, 0);
+        e.frame(0.02);
+        e.command(Command.Close, 0, 0.02);
+        e.setCloseTarget(THUMBNAIL);
+        e.frame(0.03);
+        e.frame(0.05);
+      },
+      { currentIndex: 2, transitionPhase: 2 },
+    ],
+    ['a pinch', 1, pinch, { claim: 1 }],
+  ])('writes every word of a frame during %s', (_, index, run, state) => {
+    const { core, lines } = tracedCore(index);
+    run(core.engine);
+    const before = lines.length;
+    const frame = core.frame();
+    const [call, line, ...others] = lines.slice(before);
+    expect(call).toBe('1 core_frame');
+    expect(line).toMatch(/^1 # /);
+    expect(others).toEqual([]);
+    const words = line!.split(' ').slice(2).map(Number);
+    expect(words.map(Math.fround)).toEqual(wordsOfFrame(frame));
+    expect(frame).toMatchObject(state);
+  });
+
+  it('writes a frame again for every read', () => {
+    const { core, lines } = tracedCore(1);
+    const before = lines.length;
+    core.frame();
+    core.frame();
+    const [first, line, ...second] = lines.slice(before);
+    expect(second).toEqual([first, line]);
   });
 
   it('writes the output again only when it changed', () => {

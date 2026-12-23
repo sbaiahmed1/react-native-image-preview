@@ -84,6 +84,20 @@ export interface EngineExports {
   ipv_clear_events(handle: number): void;
   ipv_fit_info(handle: number, index: number): number;
   ipv_release_velocity(handle: number): number;
+  ipv_core_set_viewport(
+    handle: number,
+    width: number,
+    height: number,
+    rtl: number
+  ): void;
+  ipv_core_sync_pages(
+    handle: number,
+    itemCount: number,
+    initialIndex: number,
+    count: number
+  ): void;
+  ipv_core_frame(handle: number): number;
+  ipv_core_frame_size(): number;
   ipv_math_spring(
     x0: number,
     v0: number,
@@ -160,10 +174,12 @@ export async function loadEngineModule(
 export function readEngineSizes(module: EngineModule): {
   output: number;
   event: number;
+  shellFrame: number;
 } {
   return {
     output: module.exports.ipv_output_size(),
     event: module.exports.ipv_event_size(),
+    shellFrame: module.exports.ipv_core_frame_size(),
   };
 }
 

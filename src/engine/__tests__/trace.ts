@@ -1,4 +1,4 @@
-import { EVENT_SIZE, OUTPUT_SIZE } from '../types';
+import { EVENT_SIZE, OUTPUT_SIZE, SHELL_FRAME_SIZE } from '../types';
 import type { EngineExports, EngineModule } from '../wasm';
 
 type CallName = Exclude<keyof EngineExports, 'memory' | '_initialize'>;
@@ -12,7 +12,7 @@ interface TracedEngine {
   events: number;
 }
 
-/** Calls that change nothing. Every other call is traced, so a new one is never left out. */
+/** Calls that are not traced, because they change nothing. Every other call is, so a new one is never left out. */
 const READS: CallName[] = [
   'ipv_scratch',
   'ipv_output',
@@ -22,6 +22,7 @@ const READS: CallName[] = [
   'ipv_event_ptr',
   'ipv_fit_info',
   'ipv_release_velocity',
+  'ipv_core_frame_size',
   'ipv_math_spring',
   'ipv_math_spring_amplitude',
   'ipv_math_decay',
@@ -31,6 +32,13 @@ const READS: CallName[] = [
 /** The words of the C++ structs that are int32. All others are floats. */
 const OUTPUT_INTS = [1, 2, 3, 7, 11, 19, 26, 27];
 const EVENT_INTS = [0, 1, 2];
+const SHELL_FRAME_INTS = [0, 1, 2, 13, 14, 25, 26, 37, 47, 48, 49];
+
+/** Calls whose last argument only counts what is in the scratch memory, with how many numbers one of them has. */
+const SCRATCH_NUMBERS: Partial<Record<CallName, number>> = {
+  ipv_pointer: 4,
+  ipv_core_sync_pages: 9,
+};
 
 /** JavaScript's own number text, which reads back as the same double. Only -0 would lose its sign. */
 function exact(value: number): string {
@@ -51,20 +59,24 @@ function structText(
   ).join(' ');
 }
 
-/** What the line of a call says. A pointer call only takes the count of its samples, which are in the scratch memory. */
+/** What the line of a call says. What it takes from the scratch memory stands in place of the count. */
 function argumentsOf(
   x: EngineExports,
   name: CallName,
   handle: number,
   args: number[]
 ): number[] {
-  if (name !== 'ipv_pointer') return args;
-  const [phase, count] = args as [number, number];
+  const numbers = SCRATCH_NUMBERS[name];
+  if (numbers === undefined) return args;
+  const length = args.at(-1)! * numbers;
   const scratch = x.ipv_scratch(handle);
-  return [phase, ...new Float64Array(x.memory.buffer, scratch, count * 4)];
+  return [
+    ...args.slice(0, -1),
+    ...new Float64Array(x.memory.buffer, scratch, length),
+  ];
 }
 
-/** Writes "<engine> <call> <arguments>" for each call that changes an engine, then "<engine> = <output>" when the output changed and "<engine> ! <event>" for each new event. cpp/engine/replay/main.cpp reads these lines. */
+/** Writes "<engine> <call> <arguments>" for each call that changes an engine, then "<engine> = <output>" when the output changed and "<engine> ! <event>" for each new event. A read of the shell frame is a call too, with "<engine> # <frame>" after it every time. cpp/engine/replay/main.cpp reads these lines. */
 export function traced(
   module: EngineModule,
   write: (line: string) => void
@@ -112,6 +124,17 @@ export function traced(
         engines.set(handle, engine);
         writeChanges(handle, engine);
         return handle;
+      },
+      ipv_core_frame(handle) {
+        const pointer = trace('ipv_core_frame')(handle);
+        const frame = structText(
+          x,
+          pointer,
+          SHELL_FRAME_SIZE,
+          SHELL_FRAME_INTS
+        );
+        write(`${engines.get(handle)!.id} # ${frame}`);
+        return pointer;
       },
       ipv_destroy(handle) {
         write(`${engines.get(handle)!.id} destroy`);

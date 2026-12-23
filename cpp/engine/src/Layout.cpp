@@ -7,8 +7,6 @@ namespace imagepreview {
 
 namespace {
 
-bool knownSide(float value) { return std::isfinite(value) && value > 0; }
-
 float clampAxis(float translate, float shown, float viewport) {
   if (shown <= viewport) return (viewport - shown) / 2;
   return std::clamp(translate, viewport - shown, 0.0f);
@@ -16,14 +14,17 @@ float clampAxis(float translate, float shown, float viewport) {
 
 }  // namespace
 
+bool isKnown(Size size) {
+  const auto known = [](float side) { return std::isfinite(side) && side > 0; };
+  return known(size.width) && known(size.height);
+}
+
 FitInfo computeFit(Size viewport, Size item, const Config& config) {
   const double vw = viewport.width;
   const double vh = viewport.height;
-  if (!knownSide(viewport.width) || !knownSide(viewport.height)) {
-    return FitInfo{Rect{0, 0, 0, 0}, 1, 1, 1};
-  }
+  if (!isKnown(viewport)) return FitInfo{Rect{0, 0, 0, 0}, 1, 1, 1};
   Rect fit{0, 0, viewport.width, viewport.height};
-  if (knownSide(item.width) && knownSide(item.height)) {
+  if (isKnown(item)) {
     const double s = std::min(vw / item.width, vh / item.height);
     const double w = item.width * s;
     const double h = item.height * s;

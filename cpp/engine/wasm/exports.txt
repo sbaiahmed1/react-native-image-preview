@@ -25,6 +25,10 @@ _ipv_event_ptr
 _ipv_clear_events
 _ipv_fit_info
 _ipv_release_velocity
+_ipv_core_set_viewport
+_ipv_core_sync_pages
+_ipv_core_frame
+_ipv_core_frame_size
 _ipv_math_spring
 _ipv_math_spring_amplitude
 _ipv_math_decay

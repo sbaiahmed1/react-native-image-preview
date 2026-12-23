@@ -39,6 +39,11 @@ export class Engine {
     this.outI = new Int32Array(this.x.memory.buffer, pointer, OUTPUT_WORDS);
   }
 
+  /** The C++ object in the module's memory. ViewerCore works on the same one. */
+  get address(): number {
+    return this.h;
+  }
+
   setConfig(config: Partial<EngineConfig>): void {
     for (const key of Object.keys(config) as Array<keyof EngineConfig>) {
       const value = config[key];

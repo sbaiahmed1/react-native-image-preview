@@ -15,7 +15,8 @@ compile() {
   shift
   mkdir -p "$build"
   "$@" -std=c++20 -O2 -fno-exceptions -fno-rtti -ffp-contract=off -Wall -Wextra -Werror \
-    -Icpp/engine/include cpp/engine/src/*.cpp cpp/engine/replay/main.cpp \
+    -Icpp/engine/include -Icpp/shell/include \
+    cpp/engine/src/*.cpp cpp/shell/src/*.cpp cpp/engine/replay/main.cpp \
     -o "$build/$target"
 }
 
@@ -36,7 +37,7 @@ must_notice() {
 oldest=$(ls -tr "$traces"/*.trace 2> /dev/null | head -n 1)
 [ -n "$oldest" ] ||
   fail "No traces found. The tests record them, run them first: ENGINE_TRACES=1 yarn test"
-changed=$(find cpp/engine/include cpp/engine/src cpp/engine/wasm src/engine -type f ! -name '.*' -newer "$oldest" | head -n 1)
+changed=$(find cpp/engine/include cpp/engine/src cpp/engine/wasm cpp/shell src/engine -type f ! -name '.*' -newer "$oldest" | head -n 1)
 [ -z "$changed" ] ||
   echo "Warning: $changed changed after the traces were recorded. To record them again: ENGINE_TRACES=1 yarn test" >&2
 
@@ -45,9 +46,11 @@ case $1 in
     compile host ${CXX:-clang++}
     "$build/host" "$traces"/*.trace
     # 0.002 is twice what the comparison allows.
-    must_notice "a changed number" = '$2 == "=" && !done { $3 += 0.002; done = 1 } { print }'
+    must_notice "a changed number" = '$2 == "=" && !done { $(NF - 2) += 0.002; done = 1 } { print }'
     must_notice "a changed event" ! '$2 == "!" && !done { $4 += 1; done = 1 } { print }'
     must_notice "a removed event" ! '$2 == "!" && !done { done = 1; next } { print }'
+    must_notice "a changed frame" "#" '$2 == "#" && !done { $NF += 1; done = 1 } { print }'
+    must_notice "a removed frame" "#" '$2 == "#" && !done { done = 1; next } { print }'
     ;;
   ios)
     compile ios xcrun --sdk iphonesimulator clang++ -arch arm64 -mios-simulator-version-min=15.1

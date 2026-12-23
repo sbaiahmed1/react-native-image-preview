@@ -15,6 +15,9 @@ struct Size {
   float height;
 };
 
+// Whether both sides are finite and above 0. Content without such a size fills its page.
+bool isKnown(Size size);
+
 struct Rect {
   float x;
   float y;
@@ -211,6 +214,10 @@ class Engine {
   bool frame(double time);
 
   const Output& output() const;
+  // How any page is drawn now, also one that the output does not list because the strip is not there yet.
+  PageTransform pageTransform(int32_t index) const;
+  // Where the left edge of any page shows on the screen. The current page is at 0 when nothing moves.
+  float pageX(int32_t index) const;
   int32_t eventCount() const;
   const Event& eventAt(int32_t index) const;
   void clearEvents();
