@@ -92,10 +92,16 @@ export interface EngineExports {
   ): void;
   ipv_core_sync_pages(
     handle: number,
+    revision: number,
     itemCount: number,
-    initialIndex: number,
+    focusIndex: number,
+    jumpRevision: number,
+    jumpAnimated: number,
+    time: number,
     count: number
   ): void;
+  ipv_core_take_position(handle: number): number;
+  ipv_core_revision(handle: number): number;
   ipv_core_frame(handle: number): number;
   ipv_core_frame_size(): number;
   ipv_math_spring(

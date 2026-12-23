@@ -141,7 +141,7 @@ export interface PointerSample {
 
 /** One page React has mounted. */
 export interface MountedPage {
-  /** Stays the same for as long as React keeps the page's view. */
+  /** The number the shell gave the photo's key. It stays the same for as long as the viewer is open, also when React unmounts the page and mounts it again. */
   id: number;
   index: number;
   /** The photo's own size, 0 while unknown. */
@@ -149,6 +149,28 @@ export interface MountedPage {
   zoomable: boolean;
   /** Where React laid the content out in the page. */
   contentFrame: Rect;
+}
+
+/** What a commit of React says about the list. */
+export interface Commit {
+  /** Starts at 1 and grows with every change of the list and with every jump. A first commit with 0 counts as taken, and the viewer stays empty. */
+  revision: number;
+  itemCount: number;
+  /** The photo to show first, the one to go to when the photo on screen has left the list, and where a jump goes. */
+  focusIndex: number;
+  /** The revision that asked for the last jump, 0 for none. */
+  jumpRevision: number;
+  jumpAnimated: boolean;
+}
+
+/** Where the viewer is. React chooses the pages it mounts from it. */
+export interface Position {
+  /** The photo the viewer shows or moves to. */
+  index: number;
+  /** The last revision the viewer has taken. */
+  revision: number;
+  /** Whether the strip rests on that photo. */
+  settled: boolean;
 }
 
 /** Where a page's container goes. */

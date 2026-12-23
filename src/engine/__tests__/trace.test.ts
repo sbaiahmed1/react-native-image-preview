@@ -7,6 +7,7 @@ import {
   Command,
   Platform,
   PointerPhase,
+  type Commit,
   type EngineOutput,
   type MountedPage,
   type ShellFrame,
@@ -88,15 +89,21 @@ function mountedPage(index: number, zoomable = true): MountedPage {
   };
 }
 
+/** The first commit, with five photos. */
+const commitAt = (focusIndex: number): Commit => ({
+  revision: 1,
+  itemCount: 5,
+  focusIndex,
+  jumpRevision: 0,
+  jumpAnimated: false,
+});
+
 function tracedCore(index: number): { core: ViewerCore; lines: string[] } {
   const lines: string[] = [];
   const core = new ViewerCore(traced(testModule(), (l) => lines.push(l)));
+  const pages = [0, 1, 2, 3, 4].map((i) => mountedPage(i));
   core.setViewport(390, 844, true);
-  core.syncPages(
-    5,
-    index,
-    [0, 1, 2, 3, 4].map((i) => mountedPage(i))
-  );
+  core.syncPages(commitAt(index), pages, 0);
   return { core, lines };
 }
 
@@ -151,15 +158,39 @@ describe('traces', () => {
     ]);
   });
 
-  it('writes the pages of a commit on the line of its call', () => {
+  it('writes what a commit says, its time and its pages on the line of its call', () => {
     const { core, lines } = tracedCore(1);
     const before = lines.length;
-    core.syncPages(5, 1, [mountedPage(1), mountedPage(2, false)]);
-    core.syncPages(5, 1, []);
-    const calls = lines.slice(before).filter((l) => !l.startsWith('1 = '));
+    const pages = [mountedPage(1), mountedPage(2, false)];
+    core.syncPages(commitAt(1), pages, 0.25);
+    const jump = { focusIndex: 3, jumpRevision: 2, jumpAnimated: true };
+    core.syncPages({ revision: 4, itemCount: 5, ...jump }, [], 100.123456789);
+    const calls = lines.slice(before).filter((l) => l.includes('sync'));
     expect(calls).toEqual([
-      '1 core_sync_pages 5 1 101 1 4000 3000 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0.1 0.3333333333333333 300 225',
-      '1 core_sync_pages 5 1',
+      '1 core_sync_pages 1 5 1 0 0 0.25 101 1 4000 3000 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0.1 0.3333333333333333 300 225',
+      '1 core_sync_pages 4 5 3 2 1 100.123456789',
+    ]);
+  });
+
+  it('writes what every question for the position was answered', () => {
+    const { core, lines } = tracedCore(1);
+    const answers = () => {
+      const before = lines.length;
+      const position = core.takePosition();
+      return [position, ...lines.slice(before)];
+    };
+    const call = '1 core_take_position';
+    expect(answers()).toEqual([
+      { index: 1, revision: 1, settled: true },
+      call,
+      '1 @ 1 1 1 1',
+    ]);
+    expect(answers()).toEqual([null, call, '1 @ 0 0 0 0']);
+    core.engine.command(Command.GoTo, 4, 0);
+    expect(answers()).toEqual([
+      { index: 4, revision: 1, settled: false },
+      call,
+      '1 @ 1 4 1 0',
     ]);
   });
 
@@ -294,6 +325,10 @@ describe('traces', () => {
     e.fitInfo(0);
     e.releaseVelocity();
     expect(lines).toHaveLength(before);
+    const shell = tracedCore(1);
+    const calls = shell.lines.length;
+    shell.core.revision();
+    expect(shell.lines).toHaveLength(calls);
   });
 
   it('does not change what the engine does or returns', () => {

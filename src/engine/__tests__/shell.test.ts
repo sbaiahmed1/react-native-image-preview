@@ -5,9 +5,11 @@ import {
   Command,
   EventType,
   TransitionPhase,
+  type Commit,
   type MountedPage,
   type PageBox,
   type Rect,
+  type ShellFrame,
   type TriggerRect,
 } from '../types';
 
@@ -21,6 +23,15 @@ const CROPPED: TriggerRect = {
   drawn: { x: 5, y: 100, width: 120, height: 90 },
   clip: { x: 20, y: 110, width: 90, height: 60 },
   cornerRadius: 12,
+};
+
+/** The first list, with five photos. */
+const FIRST: Commit = {
+  revision: 1,
+  itemCount: 5,
+  focusIndex: 0,
+  jumpRevision: 0,
+  jumpAnimated: false,
 };
 
 /** The page of the first photo, with the place React gave its content. */
@@ -260,10 +271,14 @@ describe('shell frame', () => {
 
   it('gives the engine the size of every page and whether it zooms', () => {
     const core = makeCore({ mounted: [] });
-    core.viewer.syncPages(5, 0, [
-      { ...pageAt(FIT), zoomable: false },
-      { ...pageAt(FIT), index: 1 },
-    ]);
+    core.viewer.syncPages(
+      FIRST,
+      [
+        { ...pageAt(FIT), zoomable: false },
+        { ...pageAt(FIT), index: 1 },
+      ],
+      0
+    );
     const scaleAfterDoubleTap = () => {
       core.touches.doubleTap([195, 422]);
       core.touches.settle();
@@ -278,7 +293,7 @@ describe('shell frame', () => {
 
   it('leaves out a page whose index is no number', () => {
     const core = makeCore({ mounted: [] });
-    core.viewer.syncPages(5, 0, [{ ...pageAt(FIT), index: Number.NaN }]);
+    core.viewer.syncPages(FIRST, [{ ...pageAt(FIT), index: Number.NaN }], 0);
     expect(core.engine.fitInfo(0).fit).toEqual(PAGE);
   });
 
@@ -365,9 +380,9 @@ describe('shell frame', () => {
   const roundedCore = (density: number, width = 4000, height = 3000) => {
     const core = makeCore({ mounted: [] });
     const page = { ...pageAt(NOWHERE), content: { width, height } };
-    core.viewer.syncPages(5, 0, [page]);
+    core.viewer.syncPages(FIRST, [page], 0);
     const laidOut = onPixels(core.engine.fitInfo(0).fit, density);
-    core.viewer.syncPages(5, 0, [{ ...page, contentFrame: laidOut }]);
+    core.viewer.syncPages(FIRST, [{ ...page, contentFrame: laidOut }], 0);
     return { core, laidOut };
   };
 
@@ -403,7 +418,7 @@ describe('shell frame', () => {
         const core = makeCore({ mounted: [] });
         const laidOut = onPixels(PAGE, density);
         const content = { width: 0, height: 0 };
-        core.viewer.syncPages(5, 0, [{ ...pageAt(laidOut), content }]);
+        core.viewer.syncPages(FIRST, [{ ...pageAt(laidOut), content }], 0);
         const box = core.box(0);
         expect(box).toMatchObject({ scaleX: 1, scaleY: 1 });
         expect(shownAt(box, laidOut)).toEqual(laidOut);
@@ -525,7 +540,7 @@ describe('shell frame', () => {
     const changed = (move: (core: TestCore) => void = () => {}) => {
       const core = makeCore({ mounted: [] });
       core.setViewport(...before);
-      core.viewer.syncPages(5, 0, [{ ...pageAt(old), content: noSize }]);
+      core.viewer.syncPages(FIRST, [{ ...pageAt(old), content: noSize }], 0);
       move(core);
       core.setViewport(...after);
       return core;
@@ -584,7 +599,7 @@ describe('shell frame', () => {
       for (const density of [1, 3, 2.625]) {
         const laidOut = onPixels(screen, density);
         const page = { ...pageAt(laidOut), content: noSize };
-        core.viewer.syncPages(5, 0, [page]);
+        core.viewer.syncPages(FIRST, [page], 0);
         const box = core.box(0);
         // Rounding moves an edge by half a pixel at most.
         const most = 0.5 / density + 0.01;
@@ -610,7 +625,7 @@ describe('shell frame', () => {
   ])('takes a size of %d x %d for none, as the engine does', (w, h) => {
     const core = makeCore({ mounted: [] });
     const content = { width: w, height: h };
-    core.viewer.syncPages(5, 0, [{ ...pageAt(PAGE), content }]);
+    core.viewer.syncPages(FIRST, [{ ...pageAt(PAGE), content }], 0);
     expect(core.engine.fitInfo(0).fit).toEqual(PAGE);
     core.setViewport(844, 390);
     expect(core.box(0)).toMatchObject({ scaleX: 1, scaleY: 1 });
@@ -626,7 +641,7 @@ describe('shell frame', () => {
     (_, layout) => {
       const boxOf = (by: number) => {
         const core = makeCore({ mounted: [] });
-        core.viewer.syncPages(5, 0, [pageAt(layout(by))]);
+        core.viewer.syncPages(FIRST, [pageAt(layout(by))], 0);
         return core.box(0);
       };
       for (const by of [0.9, -0.9]) {
@@ -756,7 +771,7 @@ describe('shell frame', () => {
     ['gave an endless height', [pageAt({ ...FIT, height: Infinity })]],
   ])('draws a page that React %s at its fit rect', (_, pages) => {
     const core = makeCore({ mounted: [] });
-    core.viewer.syncPages(5, 0, pages);
+    core.viewer.syncPages(FIRST, pages, 0);
     const { fit } = core.engine.fitInfo(0);
     expect(core.box(0)).toMatchObject({
       bounds: fit,
@@ -810,9 +825,10 @@ describe('shell frame', () => {
     const pages = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ ...pageAt(FIT), index }));
     viewer.setViewport(390, 844);
-    viewer.syncPages(28, 27, pages(28));
+    const commit = { ...FIRST, itemCount: 28, focusIndex: 27 };
+    viewer.syncPages(commit, pages(28), 0);
     expect(viewer.engine.fitInfo(27).fit).toEqual(FIT);
-    expect(() => viewer.syncPages(29, 0, pages(29))).toThrow(RangeError);
+    expect(() => viewer.syncPages(FIRST, pages(29), 0)).toThrow(RangeError);
     viewer.destroy();
   });
 
@@ -823,6 +839,581 @@ describe('shell frame', () => {
     const message = 'This engine was destroyed';
     expect(() => viewer.frame()).toThrow(message);
     expect(() => viewer.setViewport(390, 844)).toThrow(message);
-    expect(() => viewer.syncPages(1, 0, [])).toThrow(message);
+    expect(() => viewer.syncPages(FIRST, [], 0)).toThrow(message);
+    expect(() => viewer.takePosition()).toThrow(message);
+    expect(() => viewer.revision()).toThrow(message);
+  });
+});
+
+describe('React commits', () => {
+  it('keeps the photo on screen when photos are added before it', () => {
+    const core = makeCore({ index: 2 });
+    core.edit(8, [
+      [101, 4],
+      [102, 5],
+      [103, 6],
+    ]);
+    expect(core.frame().currentIndex).toBe(5);
+  });
+
+  it('shows the photo React names when the current one is removed', () => {
+    const core = makeCore({ index: 2 });
+    core.edit(
+      4,
+      [
+        [101, 1],
+        [103, 2],
+        [104, 3],
+      ],
+      { focus: 2 }
+    );
+    expect(core.eventsOf(EventType.IndexChanged)).toEqual([
+      expect.objectContaining({ index: 2 }),
+    ]);
+  });
+
+  it('starts at fit when another photo takes the place of the current one', () => {
+    const core = makeCore({ index: 2 });
+    core.zoomTo(2);
+    core.edit(
+      5,
+      [
+        [101, 1],
+        [900, 2],
+        [103, 3],
+      ],
+      { focus: 2 }
+    );
+    expect(core.frame()).toMatchObject({ currentIndex: 2, scale: 1 });
+  });
+
+  it('stays with a photo that is not mounted while photos are added before it', () => {
+    const core = makeCore({ count: 12, index: 2, mounted: [0, 1, 2, 3, 4] });
+    core.engine.command(Command.JumpTo, 7, 0);
+    core.edit(
+      15,
+      [
+        [100, 3],
+        [101, 4],
+        [102, 5],
+        [103, 6],
+        [104, 7],
+      ],
+      { focus: 5 }
+    );
+    expect(core.frame().currentIndex).toBe(10);
+  });
+
+  it('changes nothing when React only moves its window of pages', () => {
+    const core = makeCore({ index: 2 });
+    core.zoomTo(2);
+    core.sync(
+      5,
+      [
+        [103, 3],
+        [104, 4],
+      ],
+      { focus: 4 }
+    );
+    expect(core.frame()).toMatchObject({ currentIndex: 2 });
+    expect(core.frame().scale).toBeCloseTo(2, 2);
+    expect(core.eventsOf(EventType.IndexChanged)).toHaveLength(0);
+  });
+
+  it('takes no other number of a commit with the same revision', () => {
+    const core = makeCore({ index: 2 });
+    const before = core.frame();
+    const others = { itemCount: 9, focusIndex: 4, jumpRevision: 7 };
+    core.viewer.syncPages({ ...FIRST, ...others }, [], 0);
+    expect(core.frame()).toEqual(before);
+    core.engine.command(Command.GoTo, 8, 0);
+    expect(core.frame().currentIndex).toBe(4);
+  });
+
+  it('goes to a photo that comes with the same commit', () => {
+    const core = makeCore({ index: 2 });
+    core.edit(
+      6,
+      [
+        [200, 0],
+        [100, 1],
+        [101, 2],
+        [102, 3],
+        [103, 4],
+      ],
+      { focus: 0, jump: 'instant' }
+    );
+    expect(core.frame()).toMatchObject({ currentIndex: 0, pagerPosition: 0 });
+  });
+
+  it('slides to the photo of an animated jump from the photo on screen', () => {
+    const core = makeCore({ index: 2 });
+    core.edit(
+      5,
+      [
+        [101, 1],
+        [102, 2],
+        [103, 3],
+      ],
+      { focus: 3, jump: 'animated' }
+    );
+    expect(core.frame()).toMatchObject({ currentIndex: 3, pagerPosition: 2 });
+  });
+
+  it('takes a jump once', () => {
+    const core = makeCore({ index: 2 });
+    core.edit(
+      5,
+      [
+        [102, 2],
+        [103, 3],
+      ],
+      { focus: 3, jump: 'instant' }
+    );
+    core.engine.command(Command.JumpTo, 2, 0);
+    core.edit(
+      6,
+      [
+        [102, 2],
+        [103, 3],
+      ],
+      { focus: 3 }
+    );
+    expect(core.frame().currentIndex).toBe(2);
+  });
+
+  it('says where it is when it heads for another photo, takes a revision or comes to rest', () => {
+    const core = makeCore({ index: 1 });
+    expect(core.takePosition()).toEqual({
+      index: 1,
+      revision: 1,
+      settled: true,
+    });
+    expect(core.takePosition()).toBeNull();
+    core.engine.command(Command.Next, 0, 0);
+    expect(core.takePosition()).toEqual({
+      index: 2,
+      revision: 1,
+      settled: false,
+    });
+    expect(core.takePosition()).toBeNull();
+    core.touches.settle();
+    expect(core.takePosition()).toEqual({
+      index: 2,
+      revision: 1,
+      settled: true,
+    });
+    core.edit(6, [
+      [101, 1],
+      [102, 2],
+      [103, 3],
+    ]);
+    expect(core.takePosition()).toEqual({
+      index: 2,
+      revision: 2,
+      settled: true,
+    });
+  });
+
+  const ALL: Array<[id: number, index: number]> = [0, 1, 2, 3, 4].map((i) => [
+    100 + i,
+    i,
+  ]);
+
+  /** Every frame and event of a motion, with something done before each frame. */
+  const play = (
+    move: (core: TestCore) => void,
+    beforeFrame: (core: TestCore) => void = () => {}
+  ) => {
+    const core = makeCore({ index: 2 });
+    const { touches } = core;
+    const frames: ShellFrame[] = [];
+    const run = touches.frame.bind(touches);
+    touches.frame = () => {
+      beforeFrame(core);
+      const more = run();
+      frames.push(core.frame());
+      return more;
+    };
+    move(core);
+    touches.advance(1000);
+    return { frames, events: touches.events };
+  };
+
+  describe.each<[string, 'sync' | 'edit']>([
+    ['the same revision', 'sync'],
+    ['a new revision', 'edit'],
+  ])('with %s and the same list', (_, commit) => {
+    it.each<[string, (core: TestCore) => void]>([
+      ['the opening', ({ engine }) => engine.openFrom(CROPPED, 0)],
+      ['a zoom', ({ touches }) => touches.doubleTap([100, 400])],
+      [
+        'a pinch',
+        ({ touches }) =>
+          touches.pinch([195, 422], 100, 180, 200, { pan: [40, 30] }),
+      ],
+      [
+        'a pan that glides',
+        (core) => {
+          core.zoomTo(3);
+          core.touches.drag([195, 422], [235, 442], 60);
+        },
+      ],
+      [
+        'a zoomed photo pushed past its edge',
+        (core) => {
+          core.zoomTo(2);
+          core.touches.drag([100, 422], [380, 422], 200, { holdMs: 100 });
+        },
+      ],
+      ['a page turn', ({ engine }) => engine.command(Command.Next, 0, 0)],
+      [
+        'a slide over several pages',
+        ({ engine }) => engine.command(Command.GoTo, 0, 0),
+      ],
+      ['a swipe', ({ touches }) => touches.drag([300, 422], [180, 422], 200)],
+      [
+        'a swipe back that pulls further than a page',
+        ({ touches }) => {
+          touches.drag([300, 422], [100, 422], 100);
+          touches.advance(40);
+          touches.drag([20, 422], [380, 422], 200, { release: false });
+          touches.drag([380, 422], [300, 422], 200);
+        },
+      ],
+      [
+        'a close drag',
+        ({ touches }) =>
+          touches.drag([195, 322], [215, 422], 200, { holdMs: 100 }),
+      ],
+      [
+        'the closing',
+        ({ engine }) => {
+          engine.command(Command.Close, 0, 0);
+          engine.setCloseTarget(CROPPED);
+        },
+      ],
+      [
+        'a close out of the screen',
+        ({ touches }) => touches.drag([195, 400], [195, 460], 50),
+      ],
+    ])('goes on with %s as if no commit came', (__, move) => {
+      const alone = play(move);
+      expect(play(move, (core) => core[commit](5, ALL))).toEqual(alone);
+      expect(alone.frames.length).toBeGreaterThan(100);
+    });
+  });
+
+  /** Pages from the number of each photo to its index. */
+  const pagesOf = (indexes: Record<number, number>) =>
+    Object.entries(indexes).map(([id, index]): [number, number] => [
+      Number(id),
+      index,
+    ]);
+  const indexesSent = (core: TestCore) =>
+    core.eventsOf(EventType.IndexChanged).map((event) => event.index);
+
+  it('keeps the photo under the finger when photos are added before it in the middle of a swipe', () => {
+    const core = makeCore({ index: 2 });
+    core.touches.drag([300, 422], [240, 422], 100, { release: false });
+    core.edit(8, pagesOf({ 101: 4, 102: 5, 103: 6 }));
+    expect(core.box(5).pageX).toBeCloseTo(-60, 3);
+    expect(core.box(6).pageX).toBeCloseTo(350, 3);
+    core.touches.now += 8;
+    core.touches.move([[1, [120, 422]]]);
+    expect(core.box(5).pageX).toBeCloseTo(-180, 3);
+    core.touches.release();
+    core.touches.settle();
+    expect(core.frame().currentIndex).toBe(6);
+    expect(indexesSent(core)).toEqual([5, 6]);
+  });
+
+  describe('while the next photo comes in', () => {
+    const turning = (sizes: Array<[number, number]> = []) => {
+      const core = makeCore({ index: 2, sizes });
+      core.engine.command(Command.Next, 0, 0);
+      core.touches.advance(60);
+      expect(core.frame().pagerPosition).toBeLessThan(2.9);
+      return core;
+    };
+
+    it.each<[string, number, Record<number, number>, number]>([
+      ['is removed', 4, { 101: 1, 103: 2, 104: 3 }, 2],
+      ['gets a photo between them', 6, { 102: 2, 900: 3, 103: 4 }, 4],
+      ['changes sides', 5, { 104: 0, 103: 1, 102: 2, 101: 3 }, 1],
+    ])(
+      'shows it at once when the photo that leaves %s',
+      (_, count, indexes, index) => {
+        const core = turning();
+        core.edit(count, pagesOf(indexes));
+        expect(core.frame()).toMatchObject({
+          currentIndex: index,
+          pagerPosition: index,
+          needsFrame: false,
+        });
+        expect(indexesSent(core)).toEqual([index]);
+      }
+    );
+
+    it('goes on when photos are added before and after both', () => {
+      const core = turning();
+      const { pageX } = core.box(3);
+      core.edit(9, pagesOf({ 101: 3, 102: 4, 103: 5, 104: 6 }));
+      expect(core.box(5).pageX).toBeCloseTo(pageX, 3);
+      expect(indexesSent(core)).toEqual([]);
+      core.touches.settle();
+      expect(indexesSent(core)).toEqual([5]);
+    });
+
+    it('goes on when the photo that leaves was never mounted', () => {
+      const core = makeCore({ index: 2, mounted: [3, 4] });
+      core.engine.command(Command.Next, 0, 0);
+      core.touches.advance(60);
+      const { pageX } = core.box(3);
+      core.edit(6, pagesOf({ 103: 3, 104: 4 }));
+      expect(core.box(3).pageX).toBe(pageX);
+    });
+  });
+
+  describe.each<[string, number, Record<number, number>, number]>([
+    ['next', -1, { 101: 1, 102: 2, 104: 3 }, 2],
+    ['previous', 1, { 100: 0, 102: 1, 103: 2 }, 1],
+  ])('when the %s photo is removed in a swipe', (_, side, indexes, index) => {
+    it.each<[string, number, [number, number], boolean]>([
+      ['goes on when only the gap shows', 15, [4000, 3000], true],
+      ['goes on when only a black bar shows', 100, [1000, 4000], true],
+      ['ends when the photo shows', 25, [4000, 3000], false],
+      ['ends when it shows beside a black bar', 115, [1000, 4000], false],
+    ])('%s, %d points away', (__, by, size, goesOn) => {
+      const sizes: Array<[number, number]> = [
+        [4000, 3000],
+        size,
+        [4000, 3000],
+        size,
+      ];
+      const core = makeCore({ index: 2, sizes });
+      const to = 200 + side * by;
+      core.touches.drag([200, 422], [to, 422], 50, { release: false });
+      core.edit(4, pagesOf(indexes));
+      expect(core.box(index).pageX).toBeCloseTo(goesOn ? side * by : 0, 3);
+      core.touches.now += 8;
+      core.touches.move([[1, [to + side * 10, 422]]]);
+      const moved = goesOn ? side * (by + 10) : 0;
+      expect(core.box(index).pageX).toBeCloseTo(moved, 3);
+    });
+  });
+
+  it.each<[string, Record<number, number>, number, boolean]>([
+    ['goes on with', { 100: 3, 101: 4, 102: 5, 105: 8 }, 8, true],
+    ['ends', { 100: 0, 101: 1, 102: 2, 900: 3, 105: 8 }, 8, false],
+  ])(
+    '%s a slide over several pages when photos are added',
+    (_, indexes, index, goesOn) => {
+      const core = makeCore({ count: 6, mounted: [0, 1, 2, 5] });
+      core.engine.command(Command.GoTo, 5, 0);
+      core.touches.advance(40);
+      const { pagerPosition } = core.frame();
+      expect(pagerPosition).toBeLessThan(2);
+      core.edit(9, pagesOf(indexes));
+      expect(core.frame().currentIndex).toBe(index);
+      const moved = core.frame().pagerPosition - index;
+      expect(moved).toBeCloseTo(goesOn ? pagerPosition - 5 : 0, 4);
+    }
+  );
+
+  describe('while its photo is not mounted', () => {
+    /** At photo 7 with 0 to 4 mounted, or at photo 1 with 4 to 8. */
+    const away = (forward = true) => {
+      const mounted = forward ? [0, 1, 2, 3, 4] : [4, 5, 6, 7, 8];
+      const core = makeCore({ count: 12, index: mounted[2], mounted });
+      core.engine.command(Command.JumpTo, forward ? 7 : 1, 0);
+      core.eventsOf(EventType.IndexChanged);
+      core.touches.events.length = 0;
+      return core;
+    };
+
+    it('moves with the nearest page after it too', () => {
+      const core = away(false);
+      core.edit(14, pagesOf({ 104: 5, 105: 7, 106: 8 }));
+      expect(core.frame().currentIndex).toBe(2);
+    });
+
+    it.each<[string, number, Record<number, number>, number]>([
+      ['moves with the nearest page', 14, { 100: 0, 103: 4, 104: 6 }, 9],
+      ['skips a page that left', 12, { 100: 0, 102: 2, 103: 4 }, 8],
+      ['ends at the last photo', 6, { 100: 0, 101: 1, 104: 4 }, 5],
+      ['goes where React says when no page stayed', 9, { 900: 0, 901: 1 }, 6],
+    ])('%s', (_, count, indexes, index) => {
+      const core = away();
+      core.edit(count, pagesOf(indexes), { focus: 6 });
+      expect(core.frame().currentIndex).toBe(index);
+      expect(indexesSent(core)).toEqual([index]);
+    });
+  });
+
+  it.each([
+    [7, 3],
+    [-1, 0],
+  ])(
+    'takes a photo React names at %d for the one at %d of 4',
+    (focus, index) => {
+      const core = makeCore({ index: 2 });
+      core.edit(4, pagesOf({ 100: 0, 101: 1, 103: 2 }), { focus });
+      expect(core.frame().currentIndex).toBe(index);
+      core.edit(4, pagesOf({ 100: 0, 101: 1, 103: 2 }), {
+        focus,
+        jump: 'instant',
+      });
+      expect(core.frame().currentIndex).toBe(index);
+    }
+  );
+
+  it('starts at the photo React names when an empty list fills, also with a jump', () => {
+    const core = makeCore({ index: 3 });
+    core.edit(0, []);
+    expect(core.frame()).toMatchObject({ currentIndex: 0, pageCount: 0 });
+    core.eventsOf(EventType.IndexChanged);
+    core.touches.events.length = 0;
+    core.edit(4, pagesOf({ 200: 0, 201: 1, 202: 2, 203: 3 }), {
+      focus: 1,
+      jump: 'animated',
+    });
+    expect(core.frame()).toMatchObject({
+      currentIndex: 1,
+      pagerPosition: 1,
+      needsFrame: false,
+    });
+    expect(indexesSent(core)).toEqual([]);
+  });
+
+  it('gives every page its own size again after photos were added between them', () => {
+    const sizes: Array<[number, number]> = [
+      [4000, 3000],
+      [3000, 4000],
+      [4000, 3000],
+      [1000, 4000],
+    ];
+    const core = makeCore({ index: 2, sizes });
+    const fits = [1, 2, 3].map((i) => core.engine.fitInfo(i).fit);
+    core.edit(7, pagesOf({ 101: 1, 900: 2, 901: 3, 102: 4, 103: 5 }));
+    const now = [1, 4, 5].map((i) => core.engine.fitInfo(i).fit);
+    expect(now).toEqual(fits);
+  });
+
+  it('takes a size that becomes known without a new revision', () => {
+    const core = makeCore({ sizes: [[0, 0]] });
+    expect(core.engine.fitInfo(0).fit).toEqual(PAGE);
+    core.sync(5, ALL, { sizes: { 0: [4000, 3000] } });
+    expect(core.engine.fitInfo(0).fit).toEqual(FIT);
+  });
+
+  it('sends the number of a photo in the list of the last revision', () => {
+    const core = makeCore({ index: 2 });
+    expect(core.revision()).toBe(1);
+    core.edit(8, pagesOf({ 101: 4, 102: 5, 103: 6 }));
+    expect(core.revision()).toBe(2);
+    expect(indexesSent(core)).toEqual([5]);
+    core.sync(8, pagesOf({ 102: 5 }));
+    expect(core.revision()).toBe(2);
+  });
+
+  it('refuses a jump while a finger is on the screen, and says that it is still at the old photo', () => {
+    const core = makeCore({ index: 2 });
+    core.takePosition();
+    core.touches.down(1, [195, 422]);
+    core.edit(5, pagesOf({ 102: 2, 104: 4 }), { focus: 4, jump: 'instant' });
+    expect(core.frame().currentIndex).toBe(2);
+    expect(core.takePosition()).toEqual({
+      index: 2,
+      revision: 2,
+      settled: true,
+    });
+  });
+
+  it('takes a jump whose own commit it never saw', () => {
+    const core = makeCore({ index: 2 });
+    const jump = { focusIndex: 4, jumpRevision: 2, jumpAnimated: false };
+    const pages = [2, 4].map((index) => ({
+      ...pageAt(FIT),
+      id: 100 + index,
+      index,
+    }));
+    core.viewer.syncPages({ ...FIRST, revision: 3, ...jump }, pages, 0);
+    expect(core.frame().currentIndex).toBe(4);
+  });
+
+  it('starts an animated jump when its commit comes, however long nothing moved', () => {
+    const core = makeCore({ index: 2 });
+    core.touches.settle();
+    core.touches.now += 10_000;
+    core.edit(5, ALL, { focus: 3, jump: 'animated' });
+    core.touches.advance(1000 / 120);
+    expect(core.frame().pagerPosition).toBeLessThan(2.1);
+    core.touches.settle();
+    expect(core.frame().pagerPosition).toBe(3);
+  });
+
+  it('has no position without photos', () => {
+    const core = makeCore({ count: 0 });
+    expect(core.takePosition()).toBeNull();
+    core.edit(5, ALL, { focus: 3 });
+    expect(core.takePosition()).toEqual({
+      index: 3,
+      revision: 2,
+      settled: true,
+    });
+    core.edit(0, []);
+    expect(core.takePosition()).toBeNull();
+  });
+
+  it.each<[string, (core: TestCore) => void, boolean]>([
+    ['at rest', () => {}, true],
+    [
+      'while a finger rests on it',
+      ({ touches }) => touches.down(1, [9, 9]),
+      true,
+    ],
+    ['while it opens', ({ engine }) => engine.openFrom(CROPPED, 0), true],
+    ['while it zooms', ({ touches }) => touches.doubleTap([195, 422]), true],
+    [
+      'while it follows a close drag',
+      ({ touches }) =>
+        touches.drag([195, 322], [195, 422], 200, { release: false }),
+      true,
+    ],
+    [
+      'while it closes',
+      ({ engine }) => engine.command(Command.Close, 0, 0),
+      true,
+    ],
+    [
+      'while a finger holds the strip half a point off',
+      ({ touches }) =>
+        touches.drag([200, 422], [199.5, 422], 50, { release: false }),
+      false,
+    ],
+    [
+      'while the strip springs back',
+      ({ touches }) => {
+        touches.drag([200, 422], [150, 422], 200, { holdMs: 100 });
+        touches.advance(30);
+      },
+      false,
+    ],
+  ])('says whether the strip rests on the photo %s', (_, move, settled) => {
+    const index = 50_000;
+    const near = [index - 1, index, index + 1];
+    const core = makeCore({ count: 100_000, index, mounted: near });
+    move(core);
+    expect(core.takePosition()).toEqual({ index, revision: 1, settled });
+  });
+
+  it('has no news when the strip comes back to the photo it was at', () => {
+    const core = makeCore({ index: 2 });
+    core.takePosition();
+    core.touches.drag([200, 422], [150, 422], 200, { holdMs: 100 });
+    expect(core.takePosition()).toBeNull();
+    core.touches.settle();
+    expect(core.takePosition()).toBeNull();
   });
 });

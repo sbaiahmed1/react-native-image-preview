@@ -13,6 +13,7 @@ import {
   type EventType,
   type PageBox,
   type PageTransform,
+  type Position,
   type Rect,
   type ShellFrame,
   type Size,
@@ -128,13 +129,21 @@ export function makeCore({
 }: CoreOptions = {}): TestCore {
   const viewer = new ViewerCore(engineModule());
   live.push(viewer.engine);
-  const core = new TestCore(viewer, index, rtl, sizes);
+  const core = new TestCore(viewer, rtl, [...sizes]);
   core.setViewport(390, 844);
-  core.sync(
+  core.edit(
     count,
-    mounted.map((i) => [100 + i, i])
+    mounted.map((i) => [100 + i, i]),
+    { focus: index }
   );
   return core;
+}
+
+export interface CommitOptions {
+  /** The photo React names, the current one by default. */
+  focus?: number;
+  /** Sizes that have become known. Photo i has the id 100 + i. */
+  sizes?: Record<number, [number, number]>;
 }
 
 /** Where React lays a photo out: contained in the page, or over all of it while its size is unknown. */
@@ -367,10 +376,15 @@ export class TestCore {
   readonly engine: Engine;
   /** Touches and time on the same engine. */
   readonly touches: TestEngine;
+  private readonly last = {
+    revision: 0,
+    jumpRevision: 0,
+    jumpAnimated: false,
+  };
+  private pages: Array<[id: number, index: number]> = [];
 
   constructor(
     readonly viewer: ViewerCore,
-    private readonly initialIndex: number,
     private readonly rtl: boolean,
     private readonly sizes: Array<[number, number]>
   ) {
@@ -385,19 +399,47 @@ export class TestCore {
     this.viewer.setViewport(width, height, this.rtl);
   }
 
-  /** A React commit with these pages mounted, laid out for the current screen. */
-  sync(count: number, pages: Array<[id: number, index: number]>): void {
+  /** A React commit with a new revision: another list, or a jump to the photo at focus. */
+  edit(
+    count: number,
+    pages: Array<[id: number, index: number]>,
+    { jump, ...options }: CommitOptions & { jump?: 'animated' | 'instant' } = {}
+  ): void {
+    this.last.revision++;
+    if (jump) {
+      this.last.jumpRevision = this.last.revision;
+      this.last.jumpAnimated = jump === 'animated';
+    }
+    this.sync(count, pages, options);
+  }
+
+  /** A React commit with the last revision, and these pages mounted. They are laid out for the current screen. */
+  sync(
+    count: number,
+    pages: Array<[id: number, index: number]>,
+    { focus = this.currentIndexIn(pages), sizes = {} }: CommitOptions = {}
+  ): void {
     const { width, height } = this.touches;
+    Object.assign(this.sizes, sizes);
+    this.pages = pages;
     this.viewer.syncPages(
-      count,
-      this.initialIndex,
+      { ...this.last, itemCount: count, focusIndex: focus },
       pages.map(([id, index]) => {
         const [w, h] = this.sizes[id - 100] ?? [4000, 3000];
         const content = { width: w, height: h };
         const contentFrame = fitRect({ width, height }, content);
         return { id, index, content, zoomable: true, contentFrame };
-      })
+      }),
+      this.touches.now / 1000
     );
+  }
+
+  takePosition(): Position | null {
+    return this.viewer.takePosition();
+  }
+
+  revision(): number {
+    return this.viewer.revision();
   }
 
   /** Pinches a photo at fit to a scale, around the middle of the screen. */
@@ -417,5 +459,13 @@ export class TestCore {
 
   eventsOf(type: EventType): EngineEvent[] {
     return this.touches.eventsOf(type);
+  }
+
+  /** Where the current photo is among other pages, or its index now when it is not there. */
+  private currentIndexIn(pages: Array<[id: number, index: number]>): number {
+    const { currentIndex } = this.engine.output();
+    const current = this.pages.find(([, index]) => index === currentIndex);
+    const page = pages.find(([id]) => id === current?.[0]);
+    return page?.[1] ?? currentIndex;
   }
 }

@@ -4,8 +4,10 @@ import {
   Platform,
   SHELL_FRAME_SIZE,
   type Claim,
+  type Commit,
   type MountedPage,
   type PageBox,
+  type Position,
   type ShellFrame,
   type TransitionPhase,
 } from './types';
@@ -32,12 +34,8 @@ export class ViewerCore {
     this.x.ipv_core_set_viewport(address, width, height, rtl ? 1 : 0);
   }
 
-  /** Takes the pages React has mounted after a commit. The first call also tells the engine how many photos there are and which one shows first. */
-  syncPages(
-    itemCount: number,
-    initialIndex: number,
-    pages: MountedPage[]
-  ): void {
+  /** Takes what React says about the list and the pages it has mounted, after every commit, and changes what frame() returns. With the last revision only the pages count. With another one the viewer stays with its photo wherever that is now. If the photo was not mounted at the last call, it moves as far as the nearest page that stayed, which can end at a photo beside it, or to focusIndex when no page stayed. A new jump starts at time, on the clock of the touches. */
+  syncPages(commit: Commit, pages: MountedPage[], time: number): void {
     if (pages.length > MAX_PAGES) {
       throw new RangeError(
         `syncPages() takes at most ${MAX_PAGES} pages per call`
@@ -66,7 +64,29 @@ export class ViewerCore {
         i * PAGE_NUMBERS
       );
     });
-    this.x.ipv_core_sync_pages(address, itemCount, initialIndex, pages.length);
+    this.x.ipv_core_sync_pages(
+      address,
+      commit.revision,
+      commit.itemCount,
+      commit.focusIndex,
+      commit.jumpRevision,
+      commit.jumpAnimated ? 1 : 0,
+      time,
+      pages.length
+    );
+  }
+
+  /** Where the viewer is, when the photo or the revision is another one than in the last answer, or when the strip rests there now and did not then. Otherwise null, and without photos too. A shell asks after every syncPages and after every frame. */
+  takePosition(): Position | null {
+    const pointer = this.x.ipv_core_take_position(this.engine.address);
+    const n = new Int32Array(this.x.memory.buffer, pointer, 4);
+    if (n[0] === 0) return null;
+    return { index: n[1]!, revision: n[2]!, settled: n[3]! !== 0 };
+  }
+
+  /** The last revision the viewer has taken. The index of an event counts in its list. */
+  revision(): number {
+    return this.x.ipv_core_revision(this.engine.address);
   }
 
   /** Works out the frame from where the engine is now. */

@@ -1,6 +1,8 @@
 #include "imagepreview/ViewerCore.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <utility>
 
 namespace imagepreview {
 
@@ -63,15 +65,58 @@ void ViewerCore::setViewport(Size size, Insets insets, bool rtl) {
   engine_.setViewport(size, insets);
 }
 
-void ViewerCore::syncPages(int32_t itemCount, int32_t initialIndex, const MountedPage* pages, int32_t count) {
-  pages_.assign(pages, pages + count);
-  if (!hasItems_) engine_.setItems(itemCount, initialIndex);
-  hasItems_ = true;
+void ViewerCore::syncPages(const Commit& commit, const MountedPage* pages, int32_t count, double time) {
+  const std::vector<MountedPage> before = std::exchange(pages_, std::vector<MountedPage>(pages, pages + count));
+  const int32_t lastRevision = std::exchange(revision_, commit.revision);
+  const bool isNew = commit.revision != lastRevision;
+  const bool hadItems = itemCount_ > 0;
+  if (isNew) takeList(commit, before);
   for (const MountedPage& page : pages_) {
     engine_.setItemSize(page.index, page.content);
     engine_.setItemZoomable(page.index, page.zoomable != 0);
   }
+  // A list that was empty starts at the photo of the jump.
+  if (isNew && hadItems && commit.jumpRevision > lastRevision) {
+    engine_.command(commit.jumpAnimated != 0 ? Command::GoTo : Command::JumpTo, commit.focusIndex, time);
+  }
 }
+
+void ViewerCore::takeList(const Commit& commit, const std::vector<MountedPage>& before) {
+  const int32_t current = engine_.output().currentIndex;
+  // The current page tells where its photo is now. When it was not mounted, the nearest page that stayed does.
+  const MountedPage* guide = nullptr;
+  for (const MountedPage& page : before) {
+    if (page.index != current && pageOf(page.id) == nullptr) continue;
+    if (guide == nullptr || std::abs(page.index - current) < std::abs(guide->index - current)) guide = &page;
+  }
+  const MountedPage* now = guide != nullptr ? pageOf(guide->id) : nullptr;
+  bool replaced = now == nullptr;
+  const int32_t index = replaced ? commit.focusIndex : current + now->index - guide->index;
+  // The strip can only go on when the other photos on screen are still in the same place beside the current one.
+  for (const MountedPage& page : before) {
+    if (page.index == current || !shows(page.index)) continue;
+    const MountedPage* other = pageOf(page.id);
+    if (other == nullptr || other->index - index != page.index - current) replaced = true;
+  }
+  // A drag that runs starts over from where it shows when the engine gets a list, so it only gets one that differs.
+  if (replaced || index != current || commit.itemCount != itemCount_) {
+    engine_.setItems(commit.itemCount, index, replaced);
+  }
+  itemCount_ = commit.itemCount;
+}
+
+bool ViewerCore::takePosition(Position& position) {
+  const int32_t index = engine_.output().currentIndex;
+  const Position now{index, revision_, engine_.pageX(index) == 0 ? 1 : 0};
+  const bool isNew =
+      now.index != position_.index || now.revision != position_.revision || now.settled > position_.settled;
+  if (itemCount_ == 0 || !isNew) return false;
+  position_ = now;
+  position = now;
+  return true;
+}
+
+int32_t ViewerCore::revision() const { return revision_; }
 
 const ShellFrame& ViewerCore::frame() {
   const Output& o = engine_.output();
@@ -93,6 +138,21 @@ const ShellFrame& ViewerCore::frame() {
   frame_.claim = static_cast<int32_t>(o.claim);
   frame_.needsFrame = o.needsFrame;
   return frame_;
+}
+
+const MountedPage* ViewerCore::pageOf(int32_t id) const {
+  for (const MountedPage& page : pages_) {
+    if (page.id == id) return &page;
+  }
+  return nullptr;
+}
+
+bool ViewerCore::shows(int32_t index) const {
+  // An index outside the list has no size, so its fit rect is the whole page.
+  const float width = engine_.fitInfo(-1).fit.width;
+  const PageTransform page = engine_.pageTransform(index);
+  const float left = engine_.pageX(index) + page.translateX;
+  return left < width && left + engine_.fitInfo(index).fit.width * page.scale > 0;
 }
 
 Rect ViewerCore::contentFrame(int32_t index, const Rect& fit) const {

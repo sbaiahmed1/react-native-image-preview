@@ -51,6 +51,8 @@ case $1 in
     must_notice "a removed event" ! '$2 == "!" && !done { done = 1; next } { print }'
     must_notice "a changed frame" "#" '$2 == "#" && !done { $NF += 1; done = 1 } { print }'
     must_notice "a removed frame" "#" '$2 == "#" && !done { done = 1; next } { print }'
+    must_notice "a changed position" @ '$2 == "@" && !done { $NF += 1; done = 1 } { print }'
+    must_notice "a removed position" @ '$2 == "@" && !done { done = 1; next } { print }'
     ;;
   ios)
     compile ios xcrun --sdk iphonesimulator clang++ -arch arm64 -mios-simulator-version-min=15.1

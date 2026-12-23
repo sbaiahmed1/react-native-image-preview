@@ -15,12 +15,19 @@ constexpr int32_t kScratchNumbers = kScratchSamples * 4;
 constexpr int32_t kPageNumbers = 9;
 constexpr int32_t kScratchPages = kScratchNumbers / kPageNumbers;
 
+// What takePosition returned, and the position it filled.
+struct TakenPosition {
+  int32_t isNew;
+  Position position;
+};
+
 struct Handle {
   ViewerCore core;
   Engine& engine = core.engine();
   double scratch[kScratchNumbers]{};
   FitInfo fit{};
   Vec2 velocity{};
+  TakenPosition taken{};
 
   explicit Handle(Platform platform) : core(platform) {}
 };
@@ -141,7 +148,8 @@ void ipv_core_set_viewport(Handle* h, float width, float height, int32_t rtl) {
 }
 
 // Takes the pages from the scratch memory.
-void ipv_core_sync_pages(Handle* h, int32_t item_count, int32_t initial_index, int32_t count) {
+void ipv_core_sync_pages(Handle* h, int32_t revision, int32_t item_count, int32_t focus_index, int32_t jump_revision,
+                         int32_t jump_animated, double time, int32_t count) {
   MountedPage pages[kScratchPages];
   int32_t n = 0;
   for (int32_t i = 0; i < std::clamp(count, 0, kScratchPages); i++) {
@@ -151,8 +159,16 @@ void ipv_core_sync_pages(Handle* h, int32_t item_count, int32_t initial_index, i
     pages[n++] = MountedPage{static_cast<int32_t>(p[0]), static_cast<int32_t>(p[1]), Size{length(2), length(3)},
                              p[4] != 0 ? 1 : 0, Rect{length(5), length(6), length(7), length(8)}};
   }
-  h->core.syncPages(item_count, initial_index, pages, n);
+  h->core.syncPages(Commit{revision, item_count, focus_index, jump_revision, jump_animated}, pages, n, time);
 }
+
+const TakenPosition* ipv_core_take_position(Handle* h) {
+  h->taken = TakenPosition{};
+  if (h->core.takePosition(h->taken.position)) h->taken.isNew = 1;
+  return &h->taken;
+}
+
+int32_t ipv_core_revision(Handle* h) { return h->core.revision(); }
 
 const ShellFrame* ipv_core_frame(Handle* h) { return &h->core.frame(); }
 
