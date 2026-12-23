@@ -2,18 +2,28 @@ import {
   ALL,
   expectRect,
   FIT,
+  freeEngines,
   makeCore,
   NOWHERE,
   numbersOf,
   PAGE,
   pagesOf,
+  secondsOf,
   shownAt,
   SQUARE,
   thumbnail,
   type CoreOptions,
   type TestCore,
 } from './harness';
-import { Command, EventType, type Rect, type Thumbnail } from '../types';
+import {
+  Claim,
+  CloseReason,
+  Command,
+  EventType,
+  type Rect,
+  type ShellFrame,
+  type Thumbnail,
+} from '../types';
 
 const BOX: Rect = { x: 20, y: 100, width: 90, height: 90 };
 /** The picture of a 4:3 thumbnail. */
@@ -30,6 +40,18 @@ const fitOf = (core: TestCore, index = 0) => core.engine.fitInfo(index).fit;
 /** Where the thumbnail's picture shows on the page of a photo. */
 const pictureAt = (core: TestCore, index = 0) =>
   shownAt(core.box(index), core.pictureRect(index));
+
+const edgesOf = ({ x, y, width, height }: Rect) => [
+  x,
+  y,
+  x + width,
+  y + height,
+];
+/** How far the edge of a rect that moved most is from where it was. */
+const moved = (from: Rect, to: Rect) => {
+  const [before, after] = [edgesOf(from), edgesOf(to)];
+  return Math.max(...after.map((edge, i) => Math.abs(edge - before[i]!)));
+};
 
 /** The part of a page that shows. */
 const seenAt = (core: TestCore, index = 0) => {
@@ -289,21 +311,77 @@ it.each<[string, Thumbnail]>([
   expect(closing(none)).toEqual(closing(null));
 });
 
-it('has only finite numbers for every size of a photo and its thumbnail', () => {
-  const core = makeCore();
-  const sides = [1e-30, 1, 90, 1e30];
-  const wrong: unknown[] = [];
-  for (const width of sides) {
-    for (const height of sides) {
-      for (const size of sides.flatMap((w) => sides.map((h) => [w, h]))) {
-        core.sync(5, ALL, { sizes: { 0: [size[0]!, size[1]!] } });
-        core.openFrom(thumbnail({ ...BOX, width, height }), 0);
-        const numbers = numbersOf([core.frame(), core.pictureRect(0)]);
-        if (!numbers.every(Number.isFinite)) wrong.push([width, height, size]);
+describe('has only finite numbers', () => {
+  const sizesOf = (sides: number[]) =>
+    sides.flatMap((width) => sides.map((height) => ({ width, height })));
+  const isFinite = (core: TestCore) =>
+    numbersOf([core.frame(), core.pictureRect(0)]).every(Number.isFinite);
+
+  it('for every size of a photo and its thumbnail', () => {
+    const core = makeCore();
+    const sizes = sizesOf([1e-30, 1, 90, 1e30]);
+    const wrong: unknown[] = [];
+    for (const picture of sizes) {
+      for (const { width, height } of sizes) {
+        core.sync(5, ALL, { sizes: { 0: [width, height] } });
+        core.openFrom(thumbnail({ ...BOX, ...picture }), 0);
+        if (!isFinite(core)) wrong.push([picture, width, height]);
       }
     }
-  }
-  expect(wrong).toEqual([]);
+    expect(wrong).toEqual([]);
+  });
+
+  /** Far longer or wider than a photo. The last two have a fit rect with a side of 0. */
+  const LATE = [
+    ...sizesOf([1e-3, 90, 1e5]),
+    { width: 1e-30, height: 1e30 },
+    { width: 1e30, height: 1e-30 },
+  ];
+  const settled = (core: TestCore) => {
+    core.touches.settle();
+    return core;
+  };
+  it.each<[string, (core: TestCore) => void]>([
+    ['that opens', (core) => core.touches.advance(50)],
+    ['at rest', settled],
+    ['that is zoomed', (core) => settled(core).zoomTo(3)],
+    [
+      'under two fingers',
+      (core) =>
+        settled(core).touches.pinch([195, 422], 100, 300, 100, {
+          release: false,
+        }),
+    ],
+    [
+      'that closes',
+      (core) => {
+        settled(core).closeInto(thumbnail(BOX));
+        core.touches.advance(50);
+      },
+    ],
+  ])('for every size that comes to a photo %s', (_, move) => {
+    const wrong: unknown[] = [];
+    for (const first of LATE) {
+      for (const { width, height } of LATE) {
+        // The first size is the one of the picture, or one that React corrects.
+        for (const known of [
+          [0, 0],
+          [first.width, first.height],
+        ] as Array<[number, number]>) {
+          const core = makeCore({ sizes: [known] });
+          core.openFrom(thumbnail({ ...BOX, ...first }), 0);
+          move(core);
+          core.sync(5, ALL, { sizes: { 0: [width, height] } });
+          const finite = [isFinite(core)];
+          core.touches.advance(50);
+          finite.push(isFinite(core));
+          if (finite.includes(false)) wrong.push([known, first, width, height]);
+        }
+      }
+      freeEngines();
+    }
+    expect(wrong).toEqual([]);
+  });
 });
 
 it('closes a photo without a size into a thumbnail it did not open from', () => {
@@ -399,5 +477,1360 @@ describe('a custom page', () => {
     const turned = { x: 0, y: 0, width: 844, height: 390 };
     expect(core.box(0)).toMatchObject({ bounds: turned, scaleX: 1, scaleY: 1 });
     expectRect(core.pictureRect(0), { x: 227, y: 0, width: 390, height: 390 });
+  });
+});
+
+describe('the size of a photo that comes late', () => {
+  type Give = (core: TestCore, width: number, height: number) => void;
+  const react: Give = (core, width, height) =>
+    core.sync(5, ALL, { sizes: { 0: [width, height] } });
+  const shell: Give = (core, width, height) =>
+    core.setDrawn(0, { width, height });
+  const NO_SIZE = { width: 0, height: 0 };
+
+  const FRAME = 1000 / 120;
+  const MIDDLE_OF_SCREEN: [number, number] = [195, 422];
+  const TALL_FIT: Rect = { x: 0, y: 162, width: 390, height: 520 };
+
+  /** The open viewer with a photo that has no size, only a square thumbnail. */
+  const opened = () => {
+    const core = makeCore({ sizes: [[0, 0]] });
+    core.openFrom(thumbnail(SQUARE), 0);
+    core.touches.settle();
+    core.touches.events.length = 0;
+    return core;
+  };
+
+  /** Zooms in with a double tap and waits until that is over. */
+  const zoomAt = ({ touches }: TestCore, point: [number, number]) => {
+    touches.doubleTap(point);
+    touches.settle();
+  };
+
+  /** What a person does with a photo at fit. */
+  const zooms: Array<[string, (core: TestCore) => void]> = [
+    ['zoomed', (core) => core.zoomTo(2)],
+    ['zoomed at its left', (core) => zoomAt(core, [60, 380])],
+    [
+      'zoomed as far as it goes',
+      ({ touches }) => {
+        touches.pinch(MIDDLE_OF_SCREEN, 40, 380, 200);
+        touches.settle();
+      },
+    ],
+    [
+      'zoomed at its edges',
+      (core) => {
+        core.zoomTo(3);
+        core.touches.drag([100, 200], [380, 800], 200, { holdMs: 100 });
+        core.touches.settle();
+      },
+    ],
+    [
+      'during a double tap',
+      ({ touches }) => {
+        touches.doubleTap([60, 380]);
+        touches.advance(60);
+      },
+    ],
+    [
+      'during a double tap that zooms out',
+      (core) => {
+        zoomAt(core, [60, 380]);
+        core.touches.doubleTap([300, 500]);
+        core.touches.advance(50);
+      },
+    ],
+  ];
+
+  /** Runs frames until nothing moves and returns them all, with the one that shows now first. */
+  const play = (core: TestCore): ShellFrame[] => {
+    const frames = [core.frame()];
+    while (core.touches.frame()) {
+      frames.push(core.frame());
+      core.touches.now += FRAME;
+    }
+    return [...frames, core.frame()];
+  };
+
+  /** The scale of the photo from frame to frame, from the first one that moves it to the first one at fit. */
+  const scalesOf = (frames: ShellFrame[]) => {
+    const scales = frames.map((frame) => frame.scale);
+    const start = scales.findIndex((scale) => scale !== scales[0]);
+    return scales.slice(start, scales.indexOf(1) + 1);
+  };
+
+  const expectAtFit = (core: TestCore) => {
+    const box = core.box(0);
+    expect(box).toMatchObject({ scaleX: 1, scaleY: 1, clips: false });
+    expectRect(box.bounds, fitOf(core));
+  };
+
+  /** Compares two runs to a thousandth of a point, because React's layout has rounding of its own. */
+  const expectSameFrames = (frames: ShellFrame[], others: ShellFrame[]) => {
+    expect(frames).toHaveLength(others.length);
+    const [a, b] = [numbersOf(frames), numbersOf(others)];
+    const off = a.reduce(
+      (most, n, i) => Math.max(most, Math.abs(n - b[i]!)),
+      0
+    );
+    expect(off).toBeLessThan(0.001);
+  };
+
+  /** Where all of a photo shows in the middle of a frame for another shape. */
+  const inside = (frame: Rect, { width, height }: Rect): Rect => {
+    const scale = Math.min(frame.width / width, frame.height / height);
+    return {
+      x: frame.x + (frame.width - width * scale) / 2,
+      y: frame.y + (frame.height - height * scale) / 2,
+      width: width * scale,
+      height: height * scale,
+    };
+  };
+
+  /** Lets the size come and expects the picture to stay where it is. In a flight nothing beside it shows yet. */
+  const giveInPlace = (core: TestCore, give: () => void, flies = false) => {
+    const [picture, seen] = [pictureAt(core), seenAt(core)];
+    const fit = fitOf(core);
+    give();
+    expect(fitOf(core)).not.toEqual(fit);
+    expectRect(pictureAt(core), picture);
+    if (flies) expectRect(seenAt(core), seen);
+    const { scaleX, scaleY } = core.box(0);
+    expect(scaleX).toBeCloseTo(scaleY, 4);
+  };
+
+  describe.each<[string, Give]>([
+    ['React gives it', react],
+    ['a shell finds it', shell],
+  ])('when %s', (_, give) => {
+    describe.each<[string, number, number]>([
+      ['wider', 4000, 3000],
+      ['taller', 3000, 4000],
+    ])('for a photo %s than its thumbnail', (shape, width, height) => {
+      const size = (core: TestCore) => () => give(core, width, height);
+
+      it('keeps the picture in place in the opening', () => {
+        const core = makeCore({ sizes: [[0, 0]] });
+        core.openFrom(thumbnail(SQUARE), 0);
+        core.touches.advance(100);
+        giveInPlace(core, size(core), true);
+        core.touches.settle();
+        expect(core.touches.events.map((event) => event.type)).toEqual([
+          EventType.Opened,
+        ]);
+        expectAtFit(core);
+      });
+
+      it.each([0, 100])(
+        'keeps the picture in place %d ms after the close, which lands on the thumbnail',
+        (ms) => {
+          const core = opened();
+          core.closeInto(thumbnail(SQUARE));
+          core.touches.advance(ms);
+          giveInPlace(core, size(core), ms > 0);
+          core.touches.settle();
+          expect(core.eventsOf(EventType.Closed)).toHaveLength(1);
+          expectRect(pictureAt(core), SQUARE);
+          expectRect(seenAt(core), SQUARE);
+        }
+      );
+
+      it('keeps the picture in place at rest, and then the photo goes to fit', () => {
+        const core = opened();
+        giveInPlace(core, size(core));
+        const frames = play(core);
+        expectAtFit(core);
+        expect(frames.every((frame) => frame.chromeOpacity === 1)).toBe(true);
+        const settled = core.eventsOf(EventType.ZoomSettled);
+        expect(settled.map((event) => event.value)).toEqual(
+          shape === 'wider' ? [1] : []
+        );
+      });
+
+      it('keeps the picture in place while it fades in under Reduce Motion', () => {
+        const core = makeCore({ sizes: [[0, 0]] });
+        core.engine.setReduceMotion(true);
+        core.openFrom(thumbnail(SQUARE), 0);
+        core.touches.advance(100);
+        const fades = core.frame();
+        const { contentOpacity, backdropOpacity, chromeOpacity } = fades;
+        for (const opacity of [contentOpacity, backdropOpacity, chromeOpacity])
+          expect(opacity).toBeCloseTo(0.5, 1);
+        giveInPlace(core, size(core));
+        expect(core.frame()).toMatchObject({
+          contentOpacity,
+          backdropOpacity,
+          chromeOpacity,
+        });
+        const chrome = play(core).map((frame) => frame.chromeOpacity);
+        expect(chrome).toEqual([...chrome].sort((a, b) => a - b));
+        expect(core.eventsOf(EventType.Opened)).toHaveLength(1);
+        expectAtFit(core);
+      });
+
+      it('keeps the picture in place while it fades out under Reduce Motion', () => {
+        const core = opened();
+        core.engine.setReduceMotion(true);
+        core.closeInto(thumbnail(SQUARE));
+        core.touches.advance(100);
+        giveInPlace(core, size(core));
+        const place = pictureAt(core);
+        core.touches.settle();
+        expectRect(pictureAt(core), place);
+        expect(core.frame().contentOpacity).toBe(0);
+      });
+
+      it.each<[string, [number, number], [number, number]]>([
+        ['a swipe', [250, 422], [180, 422]],
+        ['a close drag', [195, 322], [215, 392]],
+      ])('keeps the picture under the finger in %s', (__, from, to) => {
+        const core = opened();
+        core.touches.drag(from, to, 200, { release: false });
+        const { pageX } = core.box(0);
+        giveInPlace(core, size(core));
+        expect(core.box(0).pageX).toBe(pageX);
+        core.touches.release();
+        core.touches.settle();
+        expectAtFit(core);
+      });
+    });
+
+    describe.each<[string, number, number]>([
+      ['wider', 4000, 3000],
+      ['taller', 3000, 4000],
+    ])('for a zoomed photo %s than its thumbnail', (__, width, height) => {
+      /** Two fingers this far apart, beside the middle of the screen. */
+      const spread = (core: TestCore, distance: number) =>
+        core.touches.move([
+          [1, [120 - distance / 2, 400]],
+          [2, [120 + distance / 2, 400]],
+        ]);
+
+      it.each<[string, (core: TestCore) => void]>([
+        ['that rests', (core) => core.zoomTo(2)],
+        ['at its left', (core) => zoomAt(core, [60, 380])],
+        [
+          'on its way in',
+          ({ touches }) => {
+            touches.doubleTap([60, 380]);
+            touches.advance(60);
+          },
+        ],
+      ])('keeps the picture in place %s', (___, move) => {
+        const [core, alone] = [opened(), opened()];
+        move(core);
+        move(alone);
+        const { chromeOpacity } = core.frame();
+        giveInPlace(core, () => give(core, width, height));
+        expect(core.frame().chromeOpacity).toBe(chromeOpacity);
+        core.touches.settle();
+        alone.touches.settle();
+        expectRect(pictureAt(core), pictureAt(alone));
+      });
+
+      it('lets a double tap go on with its speed', () => {
+        const [core, alone] = [opened(), opened()];
+        for (const { touches } of [core, alone]) {
+          touches.doubleTap([60, 380]);
+          touches.advance(60);
+        }
+        give(core, width, height);
+        for (let i = 0; i < 40; i++) {
+          core.touches.advance(FRAME);
+          alone.touches.advance(FRAME);
+          // The last quarter of a point goes at once, and not always in the same frame.
+          expect(moved(pictureAt(alone), pictureAt(core))).toBeLessThan(0.25);
+        }
+      });
+
+      it('keeps the picture under two fingers that go on', () => {
+        const core = opened();
+        core.touches.down(1, [70, 400]);
+        core.touches.down(2, [170, 400]);
+        spread(core, 124);
+        giveInPlace(core, () => give(core, width, height));
+        expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(0);
+        spread(core, 124);
+        const { x, y, width: side } = pictureAt(core);
+        expect(side).toBeCloseTo(390, 2);
+        spread(core, 248);
+        const twice = pictureAt(core);
+        expect(twice.width).toBeCloseTo(2 * side, 2);
+        expect(twice.x - 120).toBeCloseTo(2 * (x - 120), 2);
+        expect(twice.y - 400).toBeCloseTo(2 * (y - 400), 2);
+      });
+    });
+
+    it.each<[string, boolean]>([
+      ['a double tap that zooms out as far', false],
+      ['a double tap under Reduce Motion', true],
+    ])('goes to fit in the same frames as %s', (__, reduceMotion) => {
+      const core = opened();
+      core.engine.setReduceMotion(reduceMotion);
+      core.touches.now += 10_000;
+      give(core, 4000, 3000);
+      const tap = makeCore();
+      tap.engine.setReduceMotion(reduceMotion);
+      const zoom = { doubleTapScale: 4 / 3, doubleTapFillRatio: 1e9 };
+      tap.engine.setConfig(zoom);
+      tap.touches.doubleTap(MIDDLE_OF_SCREEN);
+      tap.touches.settle();
+      tap.touches.doubleTap(MIDDLE_OF_SCREEN);
+      tap.touches.now += FRAME;
+      const expected = scalesOf(play(tap));
+      const scales = scalesOf(play(core));
+      expect(scales).toHaveLength(expected.length);
+      expect(scales.length).toBeGreaterThan(40);
+      scales.forEach((scale, i) => expect(scale).toBeCloseTo(expected[i]!, 5));
+    });
+
+    it('goes to fit also when the photo cannot be zoomed', () => {
+      const core = opened();
+      give(core, 4000, 3000);
+      core.engine.setItemZoomable(0, false);
+      expect(core.frame().scale).toBeCloseTo(4 / 3, 5);
+      core.touches.advance(50);
+      core.engine.setItemZoomable(0, false);
+      expect(core.frame().scale).toBeGreaterThan(1.1);
+      core.touches.settle();
+      expectAtFit(core);
+    });
+  });
+
+  describe('while the photo goes to fit', () => {
+    /** On its way for 50 ms, as large as 1.2 times its fit. */
+    const going = () => {
+      const core = opened();
+      react(core, 4000, 3000);
+      core.touches.advance(60);
+      expect(core.frame().scale).toBeGreaterThan(1.15);
+      expect(core.frame().scale).toBeLessThan(1.3);
+      return core;
+    };
+
+    it('goes on under a finger that does nothing', () => {
+      const alone = going();
+      const core = going();
+      core.touches.down(1, MIDDLE_OF_SCREEN);
+      for (let i = 0; i < 60; i++) {
+        alone.touches.advance(FRAME);
+        core.touches.advance(FRAME);
+        expect(core.frame().scale).toBe(alone.frame().scale);
+      }
+      expectAtFit(core);
+    });
+
+    it('takes a tap like any other', () => {
+      const core = going();
+      core.touches.tap(MIDDLE_OF_SCREEN);
+      core.touches.advance(1000);
+      expect(core.eventsOf(EventType.SingleTap)).toHaveLength(1);
+      expect(core.frame().chromeOpacity).toBe(0);
+      expectAtFit(core);
+    });
+
+    it('zooms in with a double tap', () => {
+      const core = going();
+      core.touches.doubleTap(MIDDLE_OF_SCREEN);
+      core.touches.settle();
+      const { doubleTapScale } = core.engine.fitInfo(0);
+      expect(core.frame().scale).toBeCloseTo(doubleTapScale, 4);
+    });
+
+    it('turns the page with a swipe, and stays at fit after a short one', () => {
+      const core = going();
+      core.touches.drag([250, 422], [220, 422], 60, { holdMs: 100 });
+      core.touches.settle();
+      expect(core.frame()).toMatchObject({ currentIndex: 0, scale: 1 });
+      const next = going();
+      next.touches.drag([300, 422], [100, 422], 100);
+      next.touches.settle();
+      expect(next.frame().currentIndex).toBe(1);
+    });
+
+    it('closes with a swipe down', () => {
+      const core = going();
+      core.touches.drag([195, 300], [195, 540], 100, { holdMs: 100 });
+      const [request] = core.eventsOf(EventType.CloseRequested);
+      expect(request).toMatchObject({ reason: CloseReason.Swipe });
+    });
+
+    it('goes on from its size with a pinch, which hides the chrome', () => {
+      const core = going();
+      const { scale } = core.frame();
+      core.touches.down(1, [145, 422]);
+      core.touches.down(2, [245, 422]);
+      core.touches.move([
+        [1, [133, 422]],
+        [2, [257, 422]],
+      ]);
+      expect(core.frame().claim).toBe(Claim.Claimed);
+      expect(core.frame().scale).toBeCloseTo(scale, 5);
+      core.touches.advance(300);
+      expect(core.frame().scale).toBeCloseTo(scale, 5);
+      expect(core.frame().chromeOpacity).toBe(0);
+    });
+  });
+
+  it('does not undo a zoom that has just begun', () => {
+    const core = opened();
+    core.touches.doubleTap(MIDDLE_OF_SCREEN);
+    core.touches.advance(5);
+    expect(core.frame().scale).toBeLessThan(1.01);
+    react(core, 4000, 3000);
+    core.touches.settle();
+    expect(core.frame().scale).toBeGreaterThan(2);
+  });
+
+  it('changes a photo at once that had a size of its own before', () => {
+    const core = makeCore({ sizes: [[3000, 4000]] });
+    core.openFrom(thumbnail(SQUARE), 0);
+    core.touches.settle();
+    react(core, 4000, 3000);
+    expect(core.frame()).toMatchObject({ scale: 1, needsFrame: false });
+  });
+
+  describe('that React corrects', () => {
+    describe.each<[string, [number, number], [number, number]]>([
+      ['wide', [4000, 3000], [3000, 4000]],
+      ['tall', [3000, 4000], [4000, 3000]],
+      ['square', [1000, 1000], [4000, 3000]],
+    ])('from a %s one', (_, wrong, real) => {
+      /** The open viewer with a photo that has drawn in the layout of the wrong size. */
+      const drawn = () => {
+        const core = makeCore({ sizes: [wrong] });
+        core.openFrom(thumbnail(SQUARE), 0);
+        core.touches.settle();
+        core.setDrawn(0, { width: real[0], height: real[1] });
+        core.touches.events.length = 0;
+        return core;
+      };
+      const correct = (core: TestCore) => react(core, ...real);
+
+      it.each<[string, (core: TestCore) => void]>([
+        ...zooms,
+        [
+          'under two fingers',
+          ({ touches }) =>
+            touches.pinch([120, 400], 100, 220, 150, { release: false }),
+        ],
+        [
+          'in the opening',
+          (core) => {
+            core.openFrom(thumbnail(SQUARE), core.touches.now / 1000);
+            core.touches.advance(100);
+          },
+        ],
+        [
+          'in the close',
+          (core) => {
+            core.closeInto(thumbnail(SQUARE));
+            core.touches.advance(100);
+          },
+        ],
+      ])('does not move the photo %s', (__, move) => {
+        const core = drawn();
+        move(core);
+        const frame = fitOf(core);
+        const fit = fitOf(makeCore({ sizes: [real] }));
+        const before = shownAt(core.box(0), inside(frame, fit));
+        correct(core);
+        expectRect(shownAt(core.box(0), fit), before);
+      });
+
+      it('takes its place at once at rest', () => {
+        const core = drawn();
+        correct(core);
+        expect(core.frame()).toMatchObject({ scale: 1, needsFrame: false });
+        expectAtFit(core);
+        expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(0);
+      });
+
+      it('still lands on the thumbnail', () => {
+        const core = drawn();
+        core.closeInto(thumbnail(SQUARE));
+        core.touches.advance(100);
+        correct(core);
+        core.touches.settle();
+        expectRect(pictureAt(core), SQUARE);
+        expectRect(seenAt(core), SQUARE);
+      });
+    });
+
+    it('puts a photo at fit that is smaller than fit now, and says that it is not zoomed', () => {
+      const core = makeCore();
+      core.zoomTo(1.5);
+      core.touches.events.length = 0;
+      expect(core.frame().chromeOpacity).toBe(0);
+      react(core, 3000, 4000);
+      expectAtFit(core);
+      core.touches.settle();
+      expect(core.frame()).toMatchObject({ scale: 1, chromeOpacity: 1 });
+      const settled = core.eventsOf(EventType.ZoomSettled);
+      expect(settled.map((event) => event.value)).toEqual([1]);
+    });
+
+    it.each<[string, (core: TestCore) => void]>([
+      [
+        'two fingers that hold it a little larger',
+        ({ touches }) =>
+          touches.pinch([120, 400], 100, 105, 150, { release: false }),
+      ],
+      [
+        'a finger that moves it',
+        (core) => {
+          core.zoomTo(1.5);
+          const { touches } = core;
+          touches.drag([200, 422], [230, 422], 100, { release: false });
+        },
+      ],
+    ])('puts it at fit under %s too, and stays open', (_, hold) => {
+      const core = makeCore();
+      hold(core);
+      react(core, 3000, 4000);
+      expect(core.frame().scale).toBe(1);
+      expect(core.frame().backdropOpacity).toBe(1);
+      core.touches.release();
+      core.touches.settle();
+      expectAtFit(core);
+      expect(core.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    });
+
+    it('takes a photo to fit that would stay only a little larger', () => {
+      const core = makeCore();
+      core.zoomTo(1.8);
+      core.touches.events.length = 0;
+      react(core, 3000, 4000);
+      expect(core.frame().scale).toBeCloseTo(1.8 * 0.5625, 4);
+      core.touches.settle();
+      expectAtFit(core);
+      const settled = core.eventsOf(EventType.ZoomSettled);
+      expect(settled.map((event) => event.value)).toEqual([1]);
+    });
+
+    it('leaves a photo below fit under two fingers as far below it as it was', () => {
+      const core = makeCore();
+      core.touches.pinch(MIDDLE_OF_SCREEN, 200, 170, 200, { release: false });
+      const { scale, backdropOpacity } = core.frame();
+      expect(backdropOpacity).toBeLessThan(0.9);
+      react(core, 3000, 4000);
+      expect(core.frame()).toMatchObject({ scale, backdropOpacity });
+      core.touches.release();
+      core.touches.settle();
+      expectAtFit(core);
+      expect(core.eventsOf(EventType.CloseRequested)).toHaveLength(0);
+    });
+
+    it('goes on with a double tap that zooms a photo smaller than fit now', () => {
+      const core = makeCore();
+      core.touches.doubleTap(MIDDLE_OF_SCREEN);
+      core.touches.advance(40);
+      const { scale } = core.frame();
+      react(core, 3000, 4000);
+      expect(core.frame().scale).toBeLessThan(1);
+      expect(core.frame().scale).toBeCloseTo(scale * 0.5625, 4);
+      core.touches.settle();
+      expect(core.frame().scale).toBeCloseTo((844 / 292.5) * 0.5625, 4);
+    });
+
+    it('takes a photo below fit back to it from where two fingers left it', () => {
+      const core = makeCore();
+      core.touches.pinch(MIDDLE_OF_SCREEN, 200, 170, 200);
+      const { scale } = core.frame();
+      expect(scale).toBeLessThan(0.95);
+      react(core, 4000, 2900);
+      expect(core.frame().scale).toBeCloseTo(scale, 4);
+      core.touches.settle();
+      expectAtFit(core);
+    });
+  });
+
+  it('leaves the photo alone that goes out while the one that comes in gets its size', () => {
+    const core = makeCore({ index: 1, sizes: [[0, 0]] });
+    core.setPicture(0, SQUARE);
+    core.engine.command(Command.Previous, 0, 0);
+    core.touches.advance(50);
+    const before = core.box(1);
+    react(core, 4000, 3000);
+    expect(core.box(1)).toEqual(before);
+    expect(core.box(0)).toMatchObject({ bounds: FIT, scaleX: 1, scaleY: 1 });
+  });
+
+  it('takes no double tap that zooms out for a photo that goes to fit', () => {
+    const core = makeCore();
+    core.touches.doubleTap(MIDDLE_OF_SCREEN);
+    core.touches.settle();
+    core.touches.doubleTap(MIDDLE_OF_SCREEN);
+    core.touches.advance(80);
+    const { scale, chromeOpacity } = core.frame();
+    expect(scale).toBeGreaterThan(1.2);
+    expect(chromeOpacity).toBe(0);
+    core.touches.down(1, MIDDLE_OF_SCREEN);
+    core.touches.advance(1000);
+    core.touches.up(1, MIDDLE_OF_SCREEN);
+    core.touches.settle();
+    expect(core.frame().scale).toBeCloseTo(scale, 5);
+    expect(core.frame().chromeOpacity).toBe(0);
+  });
+
+  it('moves nothing when the thumbnail showed all of the photo, rounded to whole pixels', () => {
+    const core = makeCore({ sizes: [[0, 0]] });
+    core.openFrom(thumbnail({ ...SQUARE, height: 64 }), 0);
+    core.touches.settle();
+    core.touches.events.length = 0;
+    const before = pictureAt(core);
+    react(core, 3000, 1998);
+    expect(core.frame().needsFrame).toBe(false);
+    const after = pictureAt(core);
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs(after[side] - before[side])).toBeLessThan(0.3);
+    }
+    core.touches.advance(1000);
+    expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(0);
+  });
+
+  it('keeps the photo under two fingers that pinch it below fit when its thumbnail was rounded', () => {
+    const core = makeCore({ sizes: [[0, 0]] });
+    core.openFrom(thumbnail({ ...SQUARE, height: 64 }), 0);
+    core.touches.settle();
+    const pan: [number, number] = [80, 200];
+    const { touches } = core;
+    touches.pinch(MIDDLE_OF_SCREEN, 200, 175, 200, { release: false, pan });
+    const before = pictureAt(core);
+    expect(before.y).toBeGreaterThan(450);
+    react(core, 3000, 2010);
+    expect(moved(before, pictureAt(core))).toBeLessThan(1);
+  });
+
+  it('changes a photo at once that is not the current one', () => {
+    const core = makeCore({ index: 1, sizes: [[0, 0]] });
+    core.setPicture(0, SQUARE);
+    react(core, 4000, 3000);
+    expect(core.box(0)).toMatchObject({ bounds: FIT, scaleX: 1, scaleY: 1 });
+    expect(core.frame().needsFrame).toBe(false);
+  });
+
+  describe('that a shell finds in the content', () => {
+    it.each<[string, (core: TestCore) => void]>([
+      ['at rest', () => {}],
+      [
+        'after a double tap',
+        ({ touches }) => {
+          touches.doubleTap([100, 400]);
+          touches.settle();
+        },
+      ],
+      [
+        'at the edge of the photo',
+        (core) => {
+          core.zoomTo(3);
+          core.touches.drag([100, 422], [380, 500], 200, { holdMs: 100 });
+          core.touches.settle();
+        },
+      ],
+      [
+        'at the zoom limit',
+        ({ touches }) =>
+          touches.pinch(MIDDLE_OF_SCREEN, 40, 380, 200, { release: false }),
+      ],
+      [
+        'in a close',
+        (core) => {
+          core.closeInto(thumbnail(SQUARE));
+          core.touches.advance(100);
+        },
+      ],
+    ])('does what the same size from React does, %s', (_, move) => {
+      const given = makeCore({ sizes: [[4000, 3000]] });
+      const found = makeCore({ sizes: [[0, 0]] });
+      shell(found, 4000, 3000);
+      move(given);
+      move(found);
+      expect(found.frame()).toEqual(given.frame());
+    });
+
+    it.each<[string, (core: TestCore) => void]>([
+      ['at rest', (core) => core.touches.settle()],
+      ['while the photo goes to fit', (core) => core.touches.advance(60)],
+      [
+        'in a close',
+        (core) => {
+          core.closeInto(thumbnail(SQUARE));
+          core.touches.advance(100);
+        },
+      ],
+    ])('changes no frame when React has the same shape, %s', (_, move) => {
+      const run = (found: number, width: number, late: boolean) => {
+        const core = opened();
+        shell(core, found, (found * 3) / 4);
+        move(core);
+        if (late) react(core, width, (width * 3) / 4);
+        return play(core);
+      };
+      expect(run(4000, 4000, true)).toEqual(run(4000, 4000, false));
+      // A third of these sizes is rounded another way.
+      for (const width of [5712, 3024]) {
+        expectSameFrames(
+          run(width / 3, width, true),
+          run(width / 3, width, false)
+        );
+      }
+    });
+
+    it('counts only as long as React gives none', () => {
+      const core = makeCore();
+      core.setDrawn(0, SQUARE);
+      expect(fitOf(core)).toEqual(FIT);
+      core.sync(5, ALL, { sizes: { 0: [0, 0] } });
+      expect(fitOf(core)).toEqual(SQUARE_FIT);
+      react(core, 4000, 2700);
+      const given = makeCore({ sizes: [[4000, 2700]] });
+      expect(fitOf(core)).toEqual(fitOf(given));
+    });
+
+    it('stays with its photo until React unmounts the page', () => {
+      const core = makeCore({
+        sizes: [
+          [0, 0],
+          [0, 0],
+        ],
+      });
+      core.setDrawn(0, { width: 4000, height: 3000 });
+      expect(fitOf(core, 1)).toEqual(PAGE);
+      core.edit(6, pagesOf({ 100: 1, 101: 2 }));
+      expect(fitOf(core, 1)).toEqual(FIT);
+      expect(fitOf(core, 2)).toEqual(PAGE);
+      core.sync(6, pagesOf({ 101: 2 }));
+      core.sync(6, pagesOf({ 100: 1, 101: 2 }));
+      expect(fitOf(core, 1)).toEqual(PAGE);
+    });
+
+    it('stays with a photo beside the current one when photos come in between', () => {
+      const core = makeCore({
+        count: 3,
+        index: 1,
+        sizes: [
+          [4000, 3000],
+          [4000, 3000],
+          [0, 0],
+        ],
+      });
+      core.setDrawn(2, { width: 4000, height: 3000 });
+      expect(fitOf(core, 2)).toEqual(FIT);
+      core.edit(5, pagesOf({ 100: 0, 101: 1, 900: 2, 901: 3, 102: 4 }));
+      expect(fitOf(core, 4)).toEqual(FIT);
+    });
+
+    it('is not taken for a page that is not mounted, or for a custom page', () => {
+      const core = makeCore({ sizes: [[0, 0]], fills: [1], mounted: [1] });
+      core.setDrawn(0, { width: 4000, height: 3000 });
+      core.setDrawn(1, { width: 4000, height: 3000 });
+      core.sync(5, ALL);
+      expect(fitOf(core, 0)).toEqual(PAGE);
+      expect(fitOf(core, 1)).toEqual(PAGE);
+    });
+  });
+
+  describe('after another one', () => {
+    it.each<[string, [number, number], [number, number], number]>([
+      ['of the same photo scaled down', [1170, 878], [4000, 3000], 0.3],
+      ['of the same tall photo scaled down', [878, 1170], [3000, 4000], 0.3],
+      ['of a small placeholder', [32, 24], [1170, 878], 0.3],
+      ['of a placeholder with another shape', [32, 23], [4000, 3000], 10],
+      ['of a tall placeholder with another shape', [23, 32], [3000, 4000], 10],
+      ['of a placeholder of a 3:2 photo', [32, 21], [3000, 2000], 10],
+      ['of a placeholder of a 16:9 photo', [32, 18], [1920, 1080], 0.3],
+    ])(
+      'goes on from the size on the screen, found %s, then from React',
+      (_, found, real, most) => {
+        for (const ms of [0, 8, 30, 60, 120, 250, 400]) {
+          const core = opened();
+          let last = pictureAt(core);
+          const step = (limit: number) => {
+            const now = pictureAt(core);
+            expect(moved(last, now)).toBeLessThan(limit);
+            last = now;
+          };
+          shell(core, ...found);
+          step(0.01);
+          for (let at = 0; at < ms; at += FRAME) {
+            core.touches.advance(FRAME);
+            step(10);
+          }
+          // The last percent of the way is over at once.
+          const nearly = core.frame().scale < 1.01;
+          react(core, ...real);
+          step(nearly ? Math.max(most, 1.5) : most);
+          for (let i = 0; i < 80; i++) {
+            core.touches.advance(FRAME);
+            step(10);
+          }
+          expect(core.frame().needsFrame).toBe(false);
+          expectAtFit(core);
+          const given = makeCore({ sizes: [real] });
+          expect(fitOf(core)).toEqual(fitOf(given));
+          const settled = core.eventsOf(EventType.ZoomSettled);
+          expect(settled.length).toBeLessThanOrEqual(1);
+        }
+      }
+    );
+  });
+
+  it('keeps the picture in place when the size comes with a change of the list', () => {
+    const core = opened();
+    const before = pictureAt(core);
+    const sizes = { 0: [4000, 3000] as [number, number] };
+    core.edit(6, pagesOf({ 100: 1, 101: 2 }), { sizes });
+    expect(fitOf(core, 1)).toEqual(FIT);
+    expectRect(pictureAt(core, 1), before);
+    core.touches.settle();
+    expect(core.box(1)).toMatchObject({ bounds: FIT, scaleX: 1, scaleY: 1 });
+  });
+
+  it('says how far a photo is zoomed in its own shape', () => {
+    const core = opened();
+    core.zoomTo(2);
+    core.touches.events.length = 0;
+    react(core, 4000, 3000);
+    expect(core.frame().needsFrame).toBe(false);
+    const settled = core.eventsOf(EventType.ZoomSettled);
+    expect(settled.map((event) => event.value)).toEqual([
+      expect.closeTo((2 * 4) / 3, 4),
+    ]);
+  });
+
+  it('keeps the picture in place when the photo draws in the commit that brings its size', () => {
+    const core = opened();
+    const before = pictureAt(core);
+    react(core, 4000, 3000);
+    core.setDrawn(0, { width: 1170, height: 878 });
+    expectRect(pictureAt(core), before);
+  });
+
+  it('starts a close from where the last picture is when the thumbnail has another shape now', () => {
+    const core = opened();
+    const before = pictureAt(core);
+    core.closeInto(thumbnail(WIDE));
+    expectRect(pictureAt(core), { ...before, x: -65, width: 520 });
+    core.touches.settle();
+    expectRect(pictureAt(core), WIDE);
+  });
+
+  it.each<[string, number, Record<number, number>, number]>([
+    ['after', 0, { 101: 0, 102: 1, 103: 2, 104: 3 }, 1],
+    ['before', 1, { 100: 0, 102: 1, 103: 2, 104: 3 }, 0],
+  ])(
+    'lands the photo %s one that is deleted in the close on its thumbnail',
+    (_, deleted, left, next) => {
+      const sizes: Array<[number, number]> = [];
+      sizes[deleted] = [4000, 3000];
+      sizes[next] = [3000, 4000];
+      const core = makeCore({ index: deleted, sizes });
+      core.closeInto(thumbnail(SQUARE));
+      core.touches.advance(100);
+      core.edit(4, pagesOf(left), { focus: 0 });
+      core.touches.settle();
+      expectRect(seenAt(core), SQUARE);
+      const photo = { x: 20, y: 84, width: 96, height: 128 };
+      expectRect(shownAt(core.box(0), TALL_FIT), photo);
+    }
+  );
+
+  it.each<[string, number, Record<number, number>, number]>([
+    ['after', 0, { 101: 0, 102: 1, 103: 2, 104: 3 }, 1],
+    ['before', 1, { 100: 0, 102: 1, 103: 2, 104: 3 }, 0],
+  ])(
+    'puts the photo %s one that is deleted in the opening into its place, and takes it to fit',
+    (_, deleted, left, next) => {
+      const sizes: Array<[number, number]> = [];
+      sizes[deleted] = [4000, 3000];
+      sizes[next] = [3000, 4000];
+      const core = makeCore({ index: deleted, sizes });
+      core.openFrom(thumbnail(SQUARE), 0);
+      core.touches.advance(100);
+      const place = shownAt(core.box(deleted), FIT);
+      core.edit(4, pagesOf(left), { focus: 0 });
+      const photo = () => shownAt(core.box(0), TALL_FIT);
+      expectRect(photo(), inside(place, TALL_FIT));
+      let last = photo();
+      while (core.box(0).clips) {
+        last = photo();
+        core.touches.advance(FRAME);
+      }
+      expect(moved(last, photo())).toBeLessThan(1);
+      expectAtFit(core);
+    }
+  );
+
+  it('leaves a close alone in which another photo gets its size', () => {
+    const run = (late: boolean) => {
+      const core = makeCore({
+        sizes: [
+          [4000, 3000],
+          [0, 0],
+        ],
+      });
+      core.closeInto(thumbnail(SQUARE));
+      core.touches.advance(100);
+      if (late) core.setDrawn(1, { width: 3000, height: 4000 });
+      return play(core).map((frame) => frame.pages[0]);
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+
+  it('says nothing about the zoom after the close has begun', () => {
+    const core = opened();
+    core.zoomTo(2);
+    core.touches.events.length = 0;
+    core.closeInto(thumbnail(SQUARE));
+    react(core, 4000, 3000);
+    core.touches.settle();
+    expect(core.touches.events.map((event) => event.type)).toEqual([
+      EventType.CloseRequested,
+      EventType.Closed,
+    ]);
+  });
+
+  it('does not land on the thumbnail of an earlier close', () => {
+    const core = makeCore();
+    core.closeInto(thumbnail(SQUARE));
+    core.touches.settle();
+    core.engine.openWithoutTrigger(secondsOf(core));
+    core.touches.settle();
+    core.engine.command(Command.Close, 0, secondsOf(core));
+    react(core, 3000, 4000);
+    core.touches.settle();
+    expect(core.frame().scale).toBeCloseTo(0.95, 3);
+  });
+
+  it('shows the photo that takes the place of a deleted one at fit at once', () => {
+    const sizes: Array<[number, number]> = [
+      [1000, 1000],
+      [4000, 3000],
+    ];
+    const core = makeCore({ sizes });
+    core.setPicture(1, SQUARE);
+    core.edit(4, pagesOf({ 101: 0, 102: 1, 103: 2, 104: 3 }), { focus: 0 });
+    expect(core.frame()).toMatchObject({ scale: 1, needsFrame: false });
+    expect(core.box(0)).toMatchObject({ bounds: FIT, scaleX: 1, scaleY: 1 });
+    core.touches.advance(1000);
+    expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(0);
+  });
+
+  describe('of a photo that has drawn', () => {
+    /** Where the image shows. As long as it has no size React contains it in the whole page, which is the same place. */
+    const photoAt = (core: TestCore, fit: Rect) => shownAt(core.box(0), fit);
+
+    /** A photo that opens. An image of it draws, and its size comes later. */
+    interface Late {
+      core: TestCore;
+      draw: () => void;
+      give: () => void;
+    }
+
+    const PHOTOS: Array<[number, number]> = [
+      [4000, 3000],
+      [3000, 4000],
+      [1080, 1920],
+      [1170, 2532],
+    ];
+    const PLACEHOLDERS: Array<[number, number]> = [
+      [0, 0],
+      [16, 16],
+      [32, 23],
+    ];
+
+    /** Runs every photo with every image that can have drawn before, and the size from React and from a shell. Returns the runs in which something was off by more than a hundredth of a point. */
+    const everyRun = (run: (start: () => Late, fit: Rect) => number) => {
+      const wrong: string[] = [];
+      for (const real of PHOTOS) {
+        const fit = fitOf(makeCore({ sizes: [real] }));
+        const own: [number, number] = [real[0] / 10, real[1] / 10];
+        for (const image of [...PLACEHOLDERS, own]) {
+          for (const give of [react, shell]) {
+            const start = () => {
+              const core = makeCore({ sizes: [[0, 0]] });
+              core.openFrom(thumbnail(SQUARE), 0);
+              return {
+                core,
+                draw: () => {
+                  const picture = pictureAt(core);
+                  shell(core, ...image);
+                  expectRect(pictureAt(core), picture);
+                },
+                give: () => give(core, ...real),
+              };
+            };
+            const off = run(start, fit);
+            const giver = give === react ? 'React' : 'a shell';
+            if (off > 0.01)
+              wrong.push(`${real} from ${giver} after ${image}: ${off}`);
+          }
+        }
+        freeEngines();
+      }
+      return wrong;
+    };
+
+    const open = ({ core, draw }: Late, move: (core: TestCore) => void) => {
+      core.touches.settle();
+      draw();
+      core.touches.settle();
+      move(core);
+    };
+
+    it.each<[string, (late: Late) => void]>([
+      ...zooms.map(([name, move]): [string, (late: Late) => void] => [
+        name,
+        (late) => open(late, move),
+      ]),
+      ['at rest', (late) => open(late, () => {})],
+      [
+        'under two fingers',
+        (late) =>
+          open(late, ({ touches }) =>
+            touches.pinch([120, 400], 100, 220, 150, { release: false })
+          ),
+      ],
+      [
+        'under a finger that moves it',
+        (late) =>
+          open(late, (core) => {
+            core.zoomTo(3);
+            const { touches } = core;
+            touches.drag([100, 200], [300, 500], 200, { release: false });
+          }),
+      ],
+      [
+        'in a glide',
+        (late) =>
+          open(late, (core) => {
+            core.zoomTo(3);
+            core.touches.drag([200, 300], [160, 380], 80);
+            core.touches.advance(40);
+          }),
+      ],
+      [
+        'in the opening',
+        ({ core, draw }) => {
+          core.touches.advance(60);
+          draw();
+          core.touches.advance(60);
+        },
+      ],
+      [
+        'in the close',
+        (late) =>
+          open(late, (core) => {
+            core.closeInto(thumbnail(SQUARE));
+            core.touches.advance(100);
+          }),
+      ],
+    ])('does not move it %s', (_, move) => {
+      const wrong = everyRun((start, fit) => {
+        const late = start();
+        const { core } = late;
+        move(late);
+        const [photo, seen] = [photoAt(core, fit), seenAt(core)];
+        late.give();
+        return Math.max(
+          moved(photo, photoAt(core, fit)),
+          moved(seen, seenAt(core))
+        );
+      });
+      expect(wrong).toEqual([]);
+    });
+
+    it('does not move it while it fades in under Reduce Motion', () => {
+      const wrong = everyRun((start, fit) => {
+        const { core, draw, give } = start();
+        core.engine.setReduceMotion(true);
+        core.openFrom(thumbnail(SQUARE), 0);
+        core.touches.advance(50);
+        draw();
+        core.touches.advance(50);
+        const photo = photoAt(core, fit);
+        give();
+        return moved(photo, photoAt(core, fit));
+      });
+      expect(wrong).toEqual([]);
+    });
+
+    it.each([0, 1, 2])(
+      'lands on the thumbnail with %d sizes on the way',
+      (sizes) => {
+        const wrong = everyRun((start) => {
+          const { core, draw, give } = start();
+          core.touches.settle();
+          if (sizes < 2) draw();
+          core.touches.settle();
+          core.closeInto(thumbnail(SQUARE));
+          core.touches.advance(60);
+          if (sizes === 2) draw();
+          core.touches.advance(60);
+          if (sizes > 0) give();
+          core.touches.settle();
+          expect(core.eventsOf(EventType.Closed)).toHaveLength(1);
+          const off = moved(SQUARE, pictureAt(core));
+          return Math.max(off, moved(SQUARE, seenAt(core)));
+        });
+        expect(wrong).toEqual([]);
+      }
+    );
+
+    /** Where a photo ends that was to end at rect: no larger than its limit, and without a gap that another place would close. */
+    const limited = (rect: Rect, widest: number): Rect => {
+      const cut = Math.min(1, widest / rect.width);
+      const place = (start: number, length: number, screen: number) => {
+        if (length <= screen) return (screen - length) / 2;
+        const at = screen / 2 + (start - screen / 2) * cut;
+        return Math.min(0, Math.max(screen - length, at));
+      };
+      const [width, height] = [rect.width * cut, rect.height * cut];
+      const x = place(rect.x, width, PAGE.width);
+      return { x, y: place(rect.y, height, PAGE.height), width, height };
+    };
+
+    it.each(zooms)(
+      'ends where it was to end, within its new limits, %s',
+      (_, move) => {
+        const wrong = everyRun((start, fit) => {
+          const [late, alone] = [start(), start()];
+          open(late, move);
+          open(alone, move);
+          late.give();
+          late.core.touches.settle();
+          alone.core.touches.settle();
+          const { maxScale } = late.core.engine.fitInfo(0);
+          const goal = limited(photoAt(alone.core, fit), fit.width * maxScale);
+          return moved(goal, photoAt(late.core, fit));
+        });
+        expect(wrong).toEqual([]);
+      }
+    );
+
+    it('starts to move with the next frame when two sizes come at once', () => {
+      const run = (...images: Array<[number, number]>) => {
+        const core = opened();
+        core.touches.now += 10_000;
+        for (const image of images) shell(core, ...image);
+        return play(core);
+      };
+      const once = run([1170, 878]);
+      expect(once.length).toBeGreaterThan(40);
+      expectSameFrames(run([1170, 877.9999], [1170, 878]), once);
+    });
+
+    it.each<[string, (core: TestCore) => void]>([
+      ...zooms.filter(([name]) => name.startsWith('during')),
+      [
+        'in a glide',
+        (core) => {
+          core.zoomTo(3);
+          core.touches.drag([200, 300], [160, 310], 80);
+          core.touches.advance(40);
+        },
+      ],
+    ])('goes on with its speed as if nothing had come, %s', (name, move) => {
+      let compared = 0;
+      const wrong = everyRun((start, fit) => {
+        const [late, alone] = [start(), start()];
+        open(late, move);
+        open(alone, move);
+        late.give();
+        let off = 0;
+        for (let i = 0; i < 40; i++) {
+          late.core.touches.advance(FRAME);
+          alone.core.touches.advance(FRAME);
+          const photo = photoAt(alone.core, fit);
+          off = Math.max(off, moved(photo, photoAt(late.core, fit)));
+        }
+        alone.core.touches.settle(6000);
+        const end = photoAt(alone.core, fit);
+        const { maxScale } = late.core.engine.fitInfo(0);
+        // The limits of a placeholder can hold a glide that the photo lets go on, and new limits can end any animation elsewhere.
+        const held =
+          name === 'in a glide' && fitOf(alone.core).height < fit.height;
+        const elsewhere = moved(end, limited(end, fit.width * maxScale)) > 0.01;
+        if (held || elsewhere) return 0;
+        compared++;
+        return off;
+      });
+      expect(wrong).toEqual([]);
+      expect(compared).toBeGreaterThan(8);
+    });
+
+    describe('when its new limits are narrower', () => {
+      /** A wide photo without a size, with its top at the lower edge of the screen. Zoomed as it is it belongs in the middle. */
+      const below = () => {
+        const core = opened();
+        core.setDrawn(0, NO_SIZE);
+        core.zoomTo(2.5);
+        core.touches.drag([195, 100], [195, 800], 300, { holdMs: 100 });
+        core.touches.settle();
+        core.touches.events.length = 0;
+        expect(photoAt(core, FIT).y).toBeGreaterThan(600);
+        return core;
+      };
+      const middle = 422 - (292.5 * 2.5) / 2;
+
+      it('springs into them and does not jump', () => {
+        const core = below();
+        const way = photoAt(core, FIT).y - middle;
+        react(core, 4000, 3000);
+        const places = [photoAt(core, FIT).y];
+        while (core.touches.frame()) {
+          places.push(photoAt(core, FIT).y);
+          core.touches.now += FRAME;
+        }
+        places.push(photoAt(core, FIT).y);
+        expect(places.at(-1)).toBeCloseTo(middle, 2);
+        const steps = places.slice(1).map((y, i) => places[i]! - y);
+        // The fastest frame of a spring from rest at this rate.
+        expect(Math.max(...steps)).toBeLessThan(way * 0.07);
+        expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+        expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(1);
+        expect(core.frame().scale).toBeCloseTo(2.5, 4);
+      });
+
+      it('leaves it under a finger, which takes it along', () => {
+        const core = below();
+        core.touches.drag([195, 700], [195, 690], 50, { release: false });
+        const { y } = photoAt(core, FIT);
+        react(core, 4000, 3000);
+        expect(photoAt(core, FIT).y).toBeCloseTo(y, 2);
+        core.touches.now += FRAME;
+        core.touches.move([[1, [195, 640]]]);
+        expect(photoAt(core, FIT).y).toBeLessThan(y - 1);
+        core.touches.release();
+        core.touches.settle();
+        expect(photoAt(core, FIT).y).toBeCloseTo(middle, 2);
+      });
+    });
+
+    it('says nothing when a zoomed photo stays as it is', () => {
+      const core = opened();
+      core.setDrawn(0, NO_SIZE);
+      core.zoomTo(2);
+      core.touches.events.length = 0;
+      react(core, 4000, 3000);
+      expect(core.frame().needsFrame).toBe(false);
+      expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(0);
+    });
+
+    it.each([0, 50, 300, 1000])(
+      'says once that a glide has ended when the size comes after %d ms',
+      (ms) => {
+        const core = opened();
+        core.setDrawn(0, NO_SIZE);
+        core.zoomTo(3);
+        core.touches.drag([200, 300], [160, 380], 80);
+        core.touches.events.length = 0;
+        core.touches.advance(ms);
+        react(core, 3000, 4000);
+        core.touches.settle(6000);
+        expect(core.eventsOf(EventType.ZoomSettled)).toHaveLength(1);
+      }
+    );
+
+    it('goes on under two fingers as if nothing had come', () => {
+      const wrong = everyRun((start, fit) => {
+        const [late, alone] = [start(), start()];
+        for (const each of [late, alone]) {
+          open(each, ({ touches }) => {
+            touches.pinch([195, 422], 100, 150, 100, { release: false });
+            if (each === late) late.give();
+            for (const x of [195, 205, 215]) {
+              touches.now += FRAME;
+              touches.move([
+                [1, [x - 100, 430]],
+                [2, [x + 100, 430]],
+              ]);
+            }
+          });
+        }
+        return moved(photoAt(alone.core, fit), photoAt(late.core, fit));
+      });
+      expect(wrong).toEqual([]);
+    });
+
+    it.each<[string, Give]>([
+      ['React gives', react],
+      ['a shell finds', shell],
+    ])(
+      'does not spring to a size that %s after a square image had drawn',
+      (_, give) => {
+        const core = opened();
+        shell(core, 32, 32);
+        const photo = photoAt(core, FIT);
+        give(core, 4000, 3000);
+        expect(core.frame()).toMatchObject({ scale: 1, needsFrame: false });
+        expect(photoAt(core, FIT)).toEqual(photo);
+      }
+    );
+
+    it('fills its page as long as nobody knows the size, so nothing of it is cut off', () => {
+      const core = makeCore({ sizes: [[0, 0]] });
+      core.openFrom(thumbnail(SQUARE), 0);
+      core.touches.advance(100);
+      const rect = core.pictureRect(0);
+      core.setDrawn(0, NO_SIZE);
+      expect(fitOf(core)).toEqual(PAGE);
+      expect(core.pictureRect(0)).toEqual(rect);
+      let last = seenAt(core);
+      while (core.box(0).clips) {
+        last = seenAt(core);
+        core.touches.advance(FRAME);
+      }
+      for (const side of ['x', 'y', 'width', 'height'] as const) {
+        expect(Math.abs(last[side] - PAGE[side])).toBeLessThan(1);
+      }
+      core.closeInto(thumbnail(SQUARE));
+      core.touches.advance(1);
+      expect(seenAt(core).height).toBeGreaterThan(840);
+      core.touches.settle();
+      expectRect(seenAt(core), SQUARE);
+    });
+
+    it('can be moved to its edges when it is zoomed, also when nobody knows its size', () => {
+      const core = opened();
+      core.setDrawn(0, NO_SIZE);
+      core.zoomTo(2);
+      core.touches.drag([195, 200], [195, 700], 200, { holdMs: 100 });
+      core.touches.settle();
+      expect(photoAt(core, TALL_FIT).y).toBeGreaterThan(0);
+    });
+
+    it('keeps the size of its image when a later call only says that something shows', () => {
+      const core = makeCore({ sizes: [[0, 0]] });
+      core.openFrom(thumbnail(SQUARE), 0);
+      core.setDrawn(0, { width: 4000, height: 3000 });
+      core.touches.advance(100);
+      const before = core.frame();
+      core.setDrawn(0, NO_SIZE);
+      expect(core.frame()).toEqual(before);
+      expect(fitOf(core)).toEqual(FIT);
+    });
+
+    it('is another matter when React mounts the page again', () => {
+      const core = opened();
+      core.setDrawn(0, NO_SIZE);
+      core.sync(5, pagesOf({ 101: 1 }));
+      core.sync(5, ALL);
+      core.setPicture(0, SQUARE);
+      giveInPlace(core, () => react(core, 4000, 3000));
+      expect(core.frame().scale).toBeCloseTo(4 / 3, 5);
+    });
+
+    it('still counts when photos are added before it', () => {
+      const core = opened();
+      core.setDrawn(0, NO_SIZE);
+      core.edit(6, pagesOf({ 100: 1, 101: 2 }));
+      const sizes = { 0: [4000, 3000] as [number, number] };
+      core.sync(6, pagesOf({ 100: 1, 101: 2 }), { sizes });
+      expect(core.frame()).toMatchObject({ currentIndex: 1, scale: 1 });
+      expect(fitOf(core, 1)).toEqual(FIT);
+    });
   });
 });

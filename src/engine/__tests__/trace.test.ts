@@ -195,7 +195,7 @@ describe('traces', () => {
     ]);
   });
 
-  it('writes the thumbnails a shell measured', () => {
+  it('writes the thumbnails and sizes a shell measured', () => {
     const { core, lines } = tracedCore(1);
     const before = lines.length;
     const visible = { ...SQUARE, y: 1 / 3 };
@@ -204,6 +204,7 @@ describe('traces', () => {
     core.setCloseTarget(thumbnail(SQUARE, visible));
     core.setCloseTarget(null);
     core.setPicture(2, { width: 96, height: 1 / 3 });
+    core.setDrawn(3, { width: 1170, height: 1 / 3 });
     const numbers = '20 100 96 96 20 0.3333333333333333 96 96 12';
     const calls = lines.slice(before).filter((l) => l.includes('core_'));
     expect(calls).toEqual([
@@ -211,6 +212,7 @@ describe('traces', () => {
       `1 core_set_close_target 1 ${numbers}`,
       '1 core_set_close_target 0 0 0 0 0 0 0 0 0 0',
       '1 core_set_picture 2 96 0.3333333333333333',
+      '1 core_set_drawn 3 1170 0.3333333333333333',
     ]);
   });
 

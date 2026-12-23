@@ -16,8 +16,10 @@ class Zoom {
   void configure(const Config& config);
   // Moves the zoom to another page at fit.
   void setPage(int32_t page, const FitInfo& info, Size viewport);
-  // Takes a new fit or viewport for the same page, keeping the scale relative to fit (clamped to the new limits) and the content point at the viewport center, or the edge that pushes the strip by pushed points. Ends a running pinch or pan and returns true when anything changed.
+  // Takes a new viewport for the same page, keeping the scale relative to fit (clamped to the new limits) and the content point at the viewport center, or the edge that pushes the strip by pushed points. Ends a running pinch or pan and returns true when anything changed.
   bool setLayout(const FitInfo& info, Size viewport, float pushed);
+  // Takes another fit box for the same photo, and what a person sees of it stays in place. An animation that runs at time goes on from there with its speed to where it was going, within the new limits, and a photo at rest springs into them from time on. A photo that would end smaller than fit takes its place at once. Returns true when the box changed, and then a running pinch or pan has to begin again.
+  bool reshape(const FitInfo& info, Shown before, double time);
   // Puts a running animation on its end value and stops it.
   void jumpToTarget();
   int32_t page() const { return page_; }
@@ -106,6 +108,7 @@ class Zoom {
   void startSprings(double scale, double tx, double ty, double scaleVelocity, double txVelocity, double tyVelocity,
                     double time);
   bool stepMotion(Motion& motion, double& value, double time, double threshold) const;
+  double speedOf(const Motion& motion, double time) const;
   double motionLeft(const Motion& motion, double time) const;
   void startAxis(Motion& motion, double value, double velocity, double lo, double hi, double time) const;
 

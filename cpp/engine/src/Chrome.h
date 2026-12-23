@@ -20,6 +20,8 @@ class Chrome {
   // Advances to time and returns true when the animation ends during this step.
   bool step(double time);
 
+  // Whether the photo was zoomed above fit and has not come back.
+  bool zoomed() const { return zoomed_; }
   float visibility() const { return static_cast<float>(value_); }
   bool animating() const { return animating_; }
 

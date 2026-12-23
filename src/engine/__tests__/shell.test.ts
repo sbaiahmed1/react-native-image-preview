@@ -835,6 +835,7 @@ describe('shell frame', () => {
     expect(() => viewer.openFrom(from, 0)).toThrow(message);
     expect(() => viewer.setCloseTarget(from)).toThrow(message);
     expect(() => viewer.setPicture(0, SQUARE)).toThrow(message);
+    expect(() => viewer.setDrawn(0, SQUARE)).toThrow(message);
     expect(() => viewer.pictureRect(0)).toThrow(message);
   });
 });

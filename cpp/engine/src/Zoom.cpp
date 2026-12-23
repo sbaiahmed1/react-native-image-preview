@@ -72,6 +72,43 @@ bool Zoom::setLayout(const FitInfo& info, Size viewport, float pushed) {
   return true;
 }
 
+bool Zoom::reshape(const FitInfo& info, Shown before, double time) {
+  if (info.fit.width == info_.fit.width && info.fit.height == info_.fit.height) return false;
+  // An animation that waits for its first frame still does.
+  if (animating()) time = std::max(time, xSpring_.t0);
+  const bool glides = xSpring_.mode == Motion::Mode::Decay || ySpring_.mode == Motion::Mode::Decay;
+  const auto end = [](const Motion& m, double value) { return m.mode == Motion::Mode::Spring ? m.target : value; };
+  const double scale = end(scaleSpring_, scale_);
+  // The change takes no photo below fit, where the backdrop fades, except on its way to a larger size.
+  const BoxChange change = changeOf(info_.fit, info.fit, before, 1 / std::max({1.0, scale_, scale}));
+  const double x = end(xSpring_, tx_) + change.x * scale;
+  const double y = end(ySpring_, ty_) + change.y * scale;
+  const double speed = speedOf(scaleSpring_, time);
+  const double speedX = speedOf(xSpring_, time) + change.x * speed;
+  const double speedY = speedOf(ySpring_, time) + change.y * speed;
+  const double goal = scale * change.ratio;
+  const double most = std::max(1.0, static_cast<double>(info.maxScale));
+  const double target = staysZoomed() && goal - 1 >= nearFitSnap_ ? std::min(goal, most) : 1;
+  info_ = info;
+  tx_ += change.x * scale_;
+  ty_ += change.y * scale_;
+  scale_ *= change.ratio;
+  // A scale that the new limit cuts is cut around the middle of the screen.
+  const double cut = target / goal;
+  const Vec2 middle{viewport_.width / 2, viewport_.height / 2};
+  const Vec2 to{static_cast<float>(middle.x + (x - middle.x) * cut), static_cast<float>(middle.y + (y - middle.y) * cut)};
+  const Vec2 place = clampedTranslation(to, static_cast<float>(target), info_.fit, viewport_);
+  startSprings(target, place.x, place.y, speed * change.ratio, speedX, speedY, time);
+  if (glides) {
+    double loX, hiX, loY, hiY;
+    bounds(target, loX, hiX, loY, hiY);
+    startAxis(xSpring_, tx_, speedX, loX, hiX, time);
+    startAxis(ySpring_, ty_, speedY, loY, hiY, time);
+  }
+  if (remainingDistance(time) < kSettlePosition) land();
+  return true;
+}
+
 void Zoom::jumpToTarget() {
   const double k = 1000 * std::log(std::clamp(decelerationRate_, 1e-6, 0.999999));
   auto land = [k](Motion& m, double& value) {
@@ -405,6 +442,12 @@ float Zoom::remainingDistance(double time) const {
   const double x = motionLeft(xSpring_, time) + scale * info_.fit.width;
   const double y = motionLeft(ySpring_, time) + scale * info_.fit.height;
   return static_cast<float>(std::max(x, y));
+}
+
+double Zoom::speedOf(const Motion& m, double time) const {
+  const double t = std::max(0.0, time - m.t0);
+  if (m.mode == Motion::Mode::Spring) return springVelocity(m.from - m.target, m.v0, t, response_, 1);
+  return m.mode == Motion::Mode::Decay ? decayVelocity(m.v0, decelerationRate_, t) : 0;
 }
 
 bool Zoom::stepMotion(Motion& m, double& value, double time, double threshold) const {

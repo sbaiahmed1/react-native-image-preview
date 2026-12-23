@@ -108,14 +108,17 @@ void ViewerCore::syncPages(const Commit& commit, const MountedPage* pages, int32
   const std::vector<Page> before = std::exchange(pages_, std::vector<Page>());
   for (int32_t i = 0; i < count; i++) {
     const Page* old = pageOf(before, pages[i].id);
-    pages_.push_back(Page{pages[i], old != nullptr ? old->picture : Size{0, 0}});
+    Page page{pages[i], Size{0, 0}, Size{0, 0}, false};
+    if (old != nullptr) page = Page{pages[i], old->picture, old->found, old->drawn};
+    pages_.push_back(page);
   }
   const int32_t lastRevision = std::exchange(revision_, commit.revision);
   const bool isNew = commit.revision != lastRevision;
   const bool hadItems = itemCount_ > 0;
-  if (isNew) takeList(commit, before);
+  const bool startsOver = isNew && takeList(commit, before);
   for (const Page& page : pages_) {
-    engine_.setItemSize(page.index, sizeOf(page));
+    // The engine can still have the size of another photo at this index when it starts over.
+    tellSize(page, startsOver ? nullptr : pageOf(before, page.id));
     engine_.setItemZoomable(page.index, page.zoomable != 0);
   }
   // A list that was empty starts at the photo of the jump.
@@ -124,7 +127,7 @@ void ViewerCore::syncPages(const Commit& commit, const MountedPage* pages, int32
   }
 }
 
-void ViewerCore::takeList(const Commit& commit, const std::vector<Page>& before) {
+bool ViewerCore::takeList(const Commit& commit, const std::vector<Page>& before) {
   const int32_t current = engine_.output().currentIndex;
   // The current page tells where its photo is now. When it was not mounted, the nearest page that stayed does.
   const Page* guide = nullptr;
@@ -146,6 +149,7 @@ void ViewerCore::takeList(const Commit& commit, const std::vector<Page>& before)
     engine_.setItems(commit.itemCount, index, replaced);
   }
   itemCount_ = commit.itemCount;
+  return replaced;
 }
 
 void ViewerCore::openFrom(const Thumbnail& thumbnail, double time) { engine_.openFrom(takeThumbnail(thumbnail), time); }
@@ -153,7 +157,8 @@ void ViewerCore::openFrom(const Thumbnail& thumbnail, double time) { engine_.ope
 void ViewerCore::setCloseTarget(const Thumbnail* thumbnail) {
   // At any other time the picture would only change the shape of the photo.
   if (!engine_.closePending()) return;
-  const TriggerRect target = thumbnail != nullptr ? takeThumbnail(*thumbnail) : TriggerRect{};
+  closeThumbnail_ = thumbnail != nullptr ? *thumbnail : Thumbnail{};
+  const TriggerRect target = takeThumbnail(closeThumbnail_);
   engine_.setCloseTarget(&target);
 }
 
@@ -162,19 +167,35 @@ TriggerRect ViewerCore::takeThumbnail(const Thumbnail& thumbnail) {
   const Rect shows = overlap(picture, thumbnail.visible);
   const bool counts = hasPlace(picture) && hasPlace(thumbnail.visible) && hasPlace(shows);
   if (!counts || !std::isfinite(thumbnail.cornerRadius)) return TriggerRect{};
-  const int32_t index = engine_.output().currentIndex;
-  setPicture(index, sidesOf(picture));
-  const Pictures n = picturesIn(sidesOf(engine_.fitInfo(index).fit), sidesOf(picture));
+  setPicture(engine_.output().currentIndex, sidesOf(picture));
+  return photoAround(thumbnail);
+}
+
+TriggerRect ViewerCore::photoAround(const Thumbnail& thumbnail) const {
+  const Rect& picture = thumbnail.picture;
+  const Pictures n = picturesIn(sidesOf(engine_.fitInfo(engine_.output().currentIndex).fit), sidesOf(picture));
   const Rect photo = centeredOn(picture, picture.width * n.across, picture.height * n.down);
   // Around a crop the view could show parts of the photo that the thumbnail does not have. Around a whole photo there is nothing, and the view keeps its round corners.
-  return TriggerRect{photo, n.isCrop() ? shows : thumbnail.visible, thumbnail.cornerRadius};
+  const Rect clip = n.isCrop() ? overlap(picture, thumbnail.visible) : thumbnail.visible;
+  return TriggerRect{photo, clip, thumbnail.cornerRadius};
 }
 
 void ViewerCore::setPicture(int32_t index, Size picture) {
   for (Page& page : pages_) {
     if (page.index != index) continue;
+    const Page before = page;
     page.picture = picture;
-    engine_.setItemSize(index, sizeOf(page));
+    tellSize(page, &before);
+  }
+}
+
+void ViewerCore::setDrawn(int32_t index, Size image) {
+  for (Page& page : pages_) {
+    if (page.index != index) continue;
+    const Page before = page;
+    if (isKnown(image)) page.found = image;
+    page.drawn = true;
+    tellSize(page, &before);
   }
 }
 
@@ -243,7 +264,32 @@ const ViewerCore::Page* ViewerCore::pageOf(const std::vector<Page>& pages, int32
 
 Size ViewerCore::sizeOf(const Page& page) {
   if (page.fillsPage != 0) return Size{0, 0};
-  return isKnown(page.content) ? page.content : page.picture;
+  if (isKnown(page.content)) return page.content;
+  if (isKnown(page.found)) return page.found;
+  // Content that has drawn is where React laid it out, which is all over the page.
+  return page.drawn ? Size{0, 0} : page.picture;
+}
+
+Shown ViewerCore::shownOf(const Page* before, Size box, Size shape) {
+  if (before == nullptr) return Shown::InBox;
+  if (before->drawn) return hasOwnSize(*before) ? Shown::InBox : Shown::OverPage;
+  // The picture turns out to be a crop of a photo that had its shape until now.
+  const Size picture = before->picture;
+  const bool turns = picturesIn(shape, picture).isCrop() && !picturesIn(box, picture).isCrop();
+  return turns ? Shown::Crop : Shown::InBox;
+}
+
+void ViewerCore::tellSize(const Page& page, const Page* before) {
+  const Size size = sizeOf(page);
+  const Size box = sidesOf(engine_.fitInfo(page.index).fit);
+  // An index outside the list has no size, so its fit rect is the whole page.
+  const Size shape = isKnown(size) ? size : sidesOf(engine_.fitInfo(-1).fit);
+  engine_.setItemSize(page.index, size, shownOf(before, box, shape));
+  const Size now = sidesOf(engine_.fitInfo(page.index).fit);
+  const bool stays = before != nullptr && now.width == box.width && now.height == box.height;
+  if (stays || page.index != engine_.output().currentIndex || !engine_.hasCloseTarget()) return;
+  const TriggerRect target = photoAround(closeThumbnail_);
+  engine_.setCloseTarget(&target);
 }
 
 bool ViewerCore::shows(int32_t index) const {

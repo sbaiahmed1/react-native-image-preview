@@ -110,7 +110,7 @@ export class ViewerCore {
     );
   }
 
-  /** Where the close lands, or null when there is no thumbnail. Counts only between CloseRequested and the next frame. */
+  /** Where the close lands, or null when there is no thumbnail. Counts only between CloseRequested and the next frame. The photo lands there whatever size it gets on the way. */
   setCloseTarget(thumbnail: Thumbnail | null): void {
     const { address } = this.engine;
     if (!thumbnail) {
@@ -133,9 +133,14 @@ export class ViewerCore {
     );
   }
 
-  /** The size of the thumbnail's picture, for a page that shows it without a flight. A photo has the shape of its picture as long as React gives no size. */
+  /** The size of the thumbnail's picture, for a page that shows it without a flight. A photo has the shape of its picture until its size is known or it has drawn. */
   setPicture(index: number, { width, height }: Size): void {
     this.x.ipv_core_set_picture(this.engine.address, index, width, height);
+  }
+
+  /** The content of a page has drawn, so from now on a person sees the photo itself, and a later size does not move it. image is the size of the image a shell found in the content, or 0 when it only knows that something shows. It counts as the photo's size as long as React gives none. */
+  setDrawn(index: number, { width, height }: Size): void {
+    this.x.ipv_core_set_drawn(this.engine.address, index, width, height);
   }
 
   /** Where the viewer is, when the photo or the revision is another one than in the last answer, or when the strip rests there now and did not then. Otherwise null, and without photos too. A shell asks after every syncPages and after every frame. */

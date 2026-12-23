@@ -24,6 +24,15 @@ describe('layout', () => {
     expect(f.fit).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   });
 
+  it.each([3024, 4284, 5712])(
+    'has the same rect for a photo %d pixels wide and for a third of it',
+    (width) => {
+      const fit = (w: number) =>
+        makeEngine({ items: [[w, (w * 3) / 4]] }).engine.fitInfo(0).fit;
+      expect(fit(width / 3)).toEqual(fit(width));
+    }
+  );
+
   it('stays finite before the first layout', () => {
     const t = makeEngine({ width: 0, height: 0 });
     const out = t.out();

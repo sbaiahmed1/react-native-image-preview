@@ -198,6 +198,10 @@ void ipv_core_set_picture(Handle* h, int32_t index, float width, float height) {
   h->core.setPicture(index, Size{width, height});
 }
 
+void ipv_core_set_drawn(Handle* h, int32_t index, float width, float height) {
+  h->core.setDrawn(index, Size{width, height});
+}
+
 const Rect* ipv_core_picture_rect(Handle* h, int32_t index) {
   h->pictureRect = h->core.pictureRect(index);
   return &h->pictureRect;

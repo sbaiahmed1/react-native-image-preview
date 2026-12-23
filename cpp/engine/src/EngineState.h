@@ -126,7 +126,11 @@ struct EngineState {
   bool inputLocked() const;
   // Whether the fingers are zooming or panning the photo.
   bool zoomGesture() const;
+  // Whether the photo springs to fit without having been zoomed, as it does when it gets its size. For fingers and the chrome it is at fit already.
+  bool takesItsSize() const;
   bool openingFlight() const;
+  // Whether the viewer opens under Reduce Motion, where the photo only fades in.
+  bool fadesIn() const;
   // Whether so little of the open flight is left that a finger or a command ends it.
   bool nearlyOpen() const;
   double advanceClock(double time);
@@ -158,10 +162,10 @@ struct EngineState {
   void renumberItems(int32_t count, int32_t index);
   // Shows another photo at fit, whatever was going on.
   void replaceItems(int32_t count, int32_t index);
-  void onItemSize(int32_t index, Size size);
+  void onItemSize(int32_t index, Size size, Shown before);
   void onItemZoomable(int32_t index, bool zoomable);
-  // Keeps an open or close flight continuous after the current item's fit box changed from before.
-  void reshapeFlight(const Rect& before);
+  // Keeps an open or close flight continuous when the current item had box as its fit box until now. before says what a person saw of it.
+  void reshapeFlight(const Rect& box, Shown before);
   void onCommand(Command command, int32_t argument, double time);
   // Animates to a page. A zoomed photo returns to fit on its way out, so it never covers the one coming in.
   void slideTo(int32_t target);

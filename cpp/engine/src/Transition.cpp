@@ -33,19 +33,14 @@ Pose scaledAround(const Pose& pose, Vec2 center, float factor) {
   return p;
 }
 
-Pose reshaped(const Pose& pose, const Rect& before, const Rect& after) {
-  if (before.width <= 0 || before.height <= 0 || after.width <= 0 || after.height <= 0) return pose;
-  const float width = before.width * pose.scale;
-  const float height = before.height * pose.scale;
+Pose reshaped(const Pose& pose, const BoxChange& change) {
   Pose p = pose;
-  p.scale = std::min(width / after.width, height / after.height);
-  if (p.scale <= 0) return pose;
-  p.translateX = pose.translateX + (width - after.width * p.scale) / 2;
-  p.translateY = pose.translateY + (height - after.height * p.scale) / 2;
-  const float ratio = pose.scale / p.scale;
-  p.clip = Rect{pose.clip.x * ratio + (pose.translateX - p.translateX) / p.scale,
-                pose.clip.y * ratio + (pose.translateY - p.translateY) / p.scale, pose.clip.width * ratio,
-                pose.clip.height * ratio};
+  p.scale = static_cast<float>(pose.scale * change.ratio);
+  p.translateX = static_cast<float>(pose.translateX + change.x * pose.scale);
+  p.translateY = static_cast<float>(pose.translateY + change.y * pose.scale);
+  const Rect& clip = pose.clip;
+  p.clip = Rect{static_cast<float>((clip.x - change.x) / change.ratio), static_cast<float>((clip.y - change.y) / change.ratio),
+                static_cast<float>(clip.width / change.ratio), static_cast<float>(clip.height / change.ratio)};
   return p;
 }
 

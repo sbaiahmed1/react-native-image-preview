@@ -136,6 +136,12 @@ export interface EngineExports {
     width: number,
     height: number
   ): void;
+  ipv_core_set_drawn(
+    handle: number,
+    index: number,
+    width: number,
+    height: number
+  ): void;
   ipv_core_picture_rect(handle: number, index: number): number;
   ipv_math_spring(
     x0: number,

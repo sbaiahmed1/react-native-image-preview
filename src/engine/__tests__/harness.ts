@@ -525,6 +525,10 @@ export class TestCore {
     this.viewer.setPicture(index, picture);
   }
 
+  setDrawn(index: number, size: Size): void {
+    this.viewer.setDrawn(index, size);
+  }
+
   pictureRect(index: number): Rect {
     return this.viewer.pictureRect(index);
   }

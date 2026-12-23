@@ -127,6 +127,13 @@ struct FitInfo {
   float doubleTapScale;
 };
 
+// What a person saw of a photo before its size changed.
+enum class Shown : int32_t {
+  InBox = 0,     // All of it, as large as its old fit box has room for.
+  OverPage = 1,  // All of it, as large as the page has room for, because its layout knew no size.
+  Crop = 2,      // Only its middle, as large as the old fit box, in the picture of its thumbnail.
+};
+
 // Lengths in points, times in seconds, velocities in points per second.
 struct Config {
   double touchSlop = 10;
@@ -194,7 +201,8 @@ class Engine {
   void setReduceMotion(bool reduceMotion);
   // index says where the item at output().currentIndex is now, which during a page turn is the page it turns to. That item keeps its zoom, gesture or animation. Pass currentReplaced when it is gone, or when another photo on screen left the list: the strip jumps to index, at fit, and IndexChanged fires. After Closed, index is the item to open next.
   void setItems(int32_t count, int32_t index, bool currentReplaced = false);
-  void setItemSize(int32_t index, Size size);
+  // What a person sees of the photo stays where it is, and before says what that was. A flight, the fingers and an animation go on from there, and a zoomed photo springs into its new limits. A photo at fit that is larger than its new fit box springs back to fit, which ends with a ZoomSettled of 1, and a smaller one takes its place at once. The scale of a zoomed photo counts from its new box, so a ZoomSettled tells the new one even when the photo does not move. A photo that a page turn brings in takes its size at once.
+  void setItemSize(int32_t index, Size size, Shown before = Shown::InBox);
   void setItemZoomable(int32_t index, bool zoomable);
 
   // Outputs change on every input, not only on frames, so shells apply them after each call.
@@ -203,10 +211,12 @@ class Engine {
 
   void openFrom(const TriggerRect& trigger, double time);
   void openWithoutTrigger(double time);
-  // Where the close lands. Counts only between CloseRequested and the next frame, which starts the close. Ignored at any other time.
+  // Where the close lands. Counts only between CloseRequested and the next frame, which starts the close. A close that got a target takes another one until it ends, because a photo that changes its shape meets the thumbnail in another place.
   void setCloseTarget(const TriggerRect* target);
   // Whether a close waits for that target.
   bool closePending() const;
+  // Whether the last close got one.
+  bool hasCloseTarget() const;
   // GoTo and JumpTo take the index as argument, the others ignore it. Close always closes.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);

@@ -229,7 +229,7 @@ void EngineState::onItems(int32_t count, int32_t index, bool currentReplaced) {
   } else {
     replaceItems(count, index);
   }
-  reshapeFlight(before);
+  reshapeFlight(before, Shown::InBox);
   const bool changed = settledIndex >= 0 && settledIndex != reported;
   if (hadItems && (changed || currentReplaced)) {
     emit(EventType::IndexChanged, settledIndex, CloseReason::None, 0, 0, 0);
@@ -275,31 +275,36 @@ void EngineState::replaceItems(int32_t count, int32_t index) {
   if (!dismiss.dragging() && !closing) dismiss.reset();
 }
 
-void EngineState::onItemSize(int32_t index, Size size) {
+void EngineState::onItemSize(int32_t index, Size size, Shown before) {
   if (index < 0 || index >= itemCount()) return;
-  const Rect before = fitFor(currentIndex()).fit;
+  const Rect box = fitFor(currentIndex()).fit;
   items[static_cast<size_t>(index)].size = size;
-  updateLayout();
-  reshapeFlight(before);
+  if (index == zoom.page()) {
+    const bool wasAnimating = zoom.animating();
+    const float scale = zoom.scale();
+    // Under a flight the photo is at fit at once.
+    const Shown shown = transition.owns() && !fadesIn() ? Shown::InBox : before;
+    // No time comes with a size, so a photo at rest starts to move with the next frame.
+    if (zoom.reshape(fitFor(index), shown, wasAnimating ? lastTime : kForever)) restartZoomGesture();
+    const bool settled = !zoom.animating() && !zoomGesture() && (wasAnimating || zoom.scale() != scale);
+    if (settled && !closing) emit(EventType::ZoomSettled, index, CloseReason::None, zoom.scale(), 0, 0);
+  }
+  reshapeFlight(box, before);
   updateOutput();
 }
 
-void EngineState::reshapeFlight(const Rect& before) {
-  const Rect after = fitFor(currentIndex()).fit;
-  if (!transition.animating() || (before.width == after.width && before.height == after.height)) return;
-  const Pose now = reshaped(transition.pose(), before, after);
-  if (openingFlight()) {
-    // Under Reduce Motion the photo only fades, so it takes its new size at once.
-    transition.retarget(reduceMotion ? fitPose() : now, fitPose());
-  } else {
-    transition.retarget(now, landsOnTarget ? triggerPose(closeTarget) : reshaped(transition.end(), before, after));
-  }
+void EngineState::reshapeFlight(const Rect& box, Shown before) {
+  const Rect fit = fitFor(currentIndex()).fit;
+  if (!transition.animating() || (box.width == fit.width && box.height == fit.height)) return;
+  const BoxChange change = changeOf(box, fit, before);
+  const Pose end = landsOnTarget ? triggerPose(closeTarget) : reshaped(transition.end(), change);
+  transition.retarget(reshaped(transition.pose(), change), openingFlight() ? fitPose() : end);
 }
 
 void EngineState::onItemZoomable(int32_t index, bool zoomable) {
   if (index < 0 || index >= itemCount()) return;
   items[static_cast<size_t>(index)].zoomable = zoomable;
-  if (zoomable || closing || index != zoom.page()) return;
+  if (zoomable || closing || index != zoom.page() || takesItsSize()) return;
   const bool touched = zoomGesture();
   if (touched) {
     gesture = Gesture::Passive;
@@ -411,6 +416,8 @@ bool EngineState::openingFlight() const {
   return transition.owns() && transition.phase() == TransitionPhase::Opening;
 }
 
+bool EngineState::fadesIn() const { return openingFlight() && transition.timed(); }
+
 bool EngineState::nearlyOpen() const {
   return openingFlight() && !closing && transition.left() <= kLandOpenShare;
 }
@@ -421,6 +428,10 @@ bool EngineState::inputLocked() const {
 
 bool EngineState::zoomGesture() const {
   return gesture == Gesture::Pinching || gesture == Gesture::Panning || gesture == Gesture::OneFingerZoom;
+}
+
+bool EngineState::takesItsSize() const {
+  return zoom.page() == currentIndex() && zoom.scale() > kZoomedScale && !zoom.staysZoomed() && !chrome.zoomed();
 }
 
 void EngineState::resetForOpen() {
@@ -497,7 +508,7 @@ void EngineState::stepDismiss(double time) {
 void EngineState::syncChrome(double time) {
   if (closing) return;
   const bool pinching = gesture == Gesture::Pinching;
-  const bool zoomed = zoom.page() == currentIndex() && zoom.scale() > kZoomedScale;
+  const bool zoomed = zoom.page() == currentIndex() && zoom.scale() > kZoomedScale && !takesItsSize();
   const bool pinched = pinching && zoom.closeProgress() > kPinchedProgress;
   // Two fingers only ever hide the chrome. Whether it comes back is decided when one lifts.
   if (zoomed || !pinching) chrome.setZoomed(zoomed, time);
@@ -568,7 +579,15 @@ Pose EngineState::gesturePose() const {
 
 Pose EngineState::currentPose() const {
   if (!transition.owns()) return gesturePose();
-  return openingFlight() ? withBack(transition.pose()) : transition.pose();
+  if (!openingFlight()) return transition.pose();
+  if (!fadesIn()) return withBack(transition.pose());
+  // Only the fades count, so the photo is where it rests or springs to.
+  const Pose& fade = transition.pose();
+  Pose p = gesturePose();
+  p.backdrop *= fade.backdrop;
+  p.chrome *= fade.chrome;
+  p.opacity = fade.opacity;
+  return p;
 }
 
 // A back gesture shows on the open flight too, so landing does not add it all at once.
@@ -739,7 +758,7 @@ void Engine::setItems(int32_t count, int32_t index, bool currentReplaced) {
   state_->onItems(count, index, currentReplaced);
 }
 
-void Engine::setItemSize(int32_t index, Size size) { state_->onItemSize(index, size); }
+void Engine::setItemSize(int32_t index, Size size, Shown before) { state_->onItemSize(index, size, before); }
 
 void Engine::setItemZoomable(int32_t index, bool zoomable) { state_->onItemZoomable(index, zoomable); }
 
@@ -777,12 +796,16 @@ void Engine::openWithoutTrigger(double time) { state_->openPlain(time); }
 
 void Engine::setCloseTarget(const TriggerRect* target) {
   EngineState& s = *state_;
-  if (!s.closePending) return;
-  s.hasCloseTarget = target != nullptr && usableTrigger(*target);
-  if (s.hasCloseTarget) s.closeTarget = *target;
+  const bool usable = target != nullptr && usableTrigger(*target);
+  if (s.closePending) s.hasCloseTarget = usable;
+  if (!usable || !s.hasCloseTarget) return;
+  s.closeTarget = *target;
+  if (!s.closePending && s.landsOnTarget) s.transition.retarget(s.transition.pose(), s.triggerPose(*target));
 }
 
 bool Engine::closePending() const { return state_->closePending; }
+
+bool Engine::hasCloseTarget() const { return state_->hasCloseTarget; }
 
 void Engine::command(Command command, int32_t argument, double time) {
   state_->onCommand(command, argument, time);

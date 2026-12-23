@@ -6,6 +6,7 @@ import {
   Command,
   EventType,
   TransitionPhase,
+  type TriggerRect,
 } from '../types';
 
 const trigger = {
@@ -575,6 +576,66 @@ describe('transitions', () => {
     const p = t.page();
     expect(p.translateX + (fit.width * p.scale) / 2).toBeCloseTo(80, 0);
     expect(fit.width * p.scale).toBeCloseTo(120, 0);
+  });
+
+  it('lands on the target that comes last, also when the close is on its way', () => {
+    const t = makeEngine({ items: [[1000, 1000]] });
+    const square = { x: 200, y: 400, width: 96, height: 96 };
+    const target = { drawn: square, clip: square, cornerRadius: 12 };
+    t.engine.command(Command.Close, 0, 0);
+    t.engine.setCloseTarget(target);
+    t.advance(100);
+    t.engine.setItemSize(0, 4000, 3000);
+    const before = [t.page(), t.out()];
+    const drawn = { x: 184, y: 400, width: 128, height: 96 };
+    t.engine.setCloseTarget({ ...target, drawn });
+    expect([t.page(), t.out()]).toEqual(before);
+    t.settle();
+    const { scale, translateX, translateY } = t.page();
+    expect(scale).toBeCloseTo(128 / 390, 5);
+    expect(translateX).toBeCloseTo(184, 3);
+    expect(translateY).toBeCloseTo(400, 3);
+    expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
+  it('takes no target in an opening, also after a close that had one', () => {
+    const opening = (target: TriggerRect | null) => {
+      const t = makeEngine();
+      t.engine.command(Command.Close, 0, 0);
+      t.engine.setCloseTarget(THUMBNAIL);
+      t.settle();
+      t.engine.openFrom(THUMBNAIL, t.now / 1000);
+      t.advance(50);
+      t.engine.setCloseTarget(target);
+      t.advance(100);
+      return t.out();
+    };
+    const drawn = { ...THUMBNAIL.drawn, y: 500 };
+    expect(opening({ ...THUMBNAIL, drawn })).toEqual(opening(null));
+  });
+
+  it('takes no target on the way when the close has none', () => {
+    const t = makeEngine();
+    t.engine.command(Command.Close, 0, 0);
+    t.advance(100);
+    t.engine.setCloseTarget(THUMBNAIL);
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(0.95, 3);
+  });
+
+  it('keeps its target when one without an area comes on the way', () => {
+    const t = makeEngine();
+    t.engine.command(Command.Close, 0, 0);
+    t.engine.setCloseTarget(THUMBNAIL);
+    t.advance(100);
+    t.engine.setCloseTarget(null);
+    t.engine.setCloseTarget({
+      ...THUMBNAIL,
+      drawn: { ...THUMBNAIL.drawn, width: 0 },
+    });
+    t.settle();
+    expect(t.page().translateX).toBeCloseTo(20, 3);
+    expect(t.page().scale).toBeCloseTo(120 / 390, 5);
   });
 
   it('keeps a fading photo in the middle when its size arrives while closing', () => {

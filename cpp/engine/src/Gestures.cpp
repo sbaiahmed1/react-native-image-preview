@@ -182,11 +182,12 @@ void EngineState::decideClaim() {
     }
     return;
   }
-  if (dismiss.active() && zoom.atFit()) {
+  const bool atFit = zoom.atFit() || takesItsSize();
+  if (dismiss.active() && atFit) {
     startDismiss(id);
     return;
   }
-  if (!zoom.atFit() && zoom.page() == currentIndex()) {
+  if (!atFit && zoom.page() == currentIndex()) {
     startPan(id, false);
     return;
   }
@@ -285,7 +286,7 @@ void EngineState::moveOneFingerZoom(double time) {
 
 void EngineState::doubleTap(double time) {
   if (!canZoom()) return;
-  const float target = zoom.atFit() ? fitFor(currentIndex()).doubleTapScale : 1;
+  const float target = zoom.atFit() || takesItsSize() ? fitFor(currentIndex()).doubleTapScale : 1;
   zoom.animateTo(target, taps.downPoint, time);
 }
 
@@ -408,9 +409,12 @@ bool EngineState::interrupt(double time) {
     }
     return true;
   }
-  const bool moving = zoom.animating() || dismiss.animating();
-  if (zoom.animating()) zoomCaught = true;
-  zoom.stop();
+  const bool catches = zoom.animating() && !takesItsSize();
+  const bool moving = catches || dismiss.animating();
+  if (catches) {
+    zoomCaught = true;
+    zoom.stop();
+  }
   dismiss.stop();
   return moving;
 }

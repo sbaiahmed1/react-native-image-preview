@@ -1,6 +1,6 @@
 #pragma once
 
-#include "imagepreview/Engine.h"
+#include "Layout.h"
 
 namespace imagepreview {
 
@@ -19,8 +19,8 @@ struct Pose {
 // Scales a pose around a point, keeping its clip in content coordinates.
 Pose scaledAround(const Pose& pose, Vec2 center, float factor);
 
-// The same picture on screen after its fit box changes shape: the new box sits where the content drew inside the old one.
-Pose reshaped(const Pose& pose, const Rect& before, const Rect& after);
+// The same picture on screen after its fit box changes. The clip stays where it is too.
+Pose reshaped(const Pose& pose, const BoxChange& change);
 
 // Moves the pose of an open or close from a start to an end, by a spring that carries velocity or by a linear timed fade.
 class Transition {
@@ -41,6 +41,8 @@ class Transition {
 
   bool owns() const { return phase_ != TransitionPhase::None; }
   bool animating() const { return animating_; }
+  // Whether it is a timed fade and not a spring.
+  bool timed() const { return timed_; }
   TransitionPhase phase() const { return phase_; }
   float progress() const { return static_cast<float>(progress_); }
   // Share of the way that is left to see, which a late bend of an opening makes longer than the progress says.

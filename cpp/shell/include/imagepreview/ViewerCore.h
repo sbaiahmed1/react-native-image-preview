@@ -87,10 +87,12 @@ class ViewerCore {
   void syncPages(const Commit& commit, const MountedPage* pages, int32_t count, double time);
   // Opens the current photo from its thumbnail, or like Engine::openWithoutTrigger when that counts as none. setViewport and a syncPages with the page of this photo have to come first. A picture whose shape is off by more than 1 percent counts as the largest crop of its shape from the middle of the photo, or of the page for content that fills it.
   void openFrom(const Thumbnail& thumbnail, double time);
-  // Where the close lands, or null when there is no thumbnail. Counts only between CloseRequested and the next frame, like Engine::setCloseTarget.
+  // Where the close lands, or null when there is no thumbnail. Counts only between CloseRequested and the next frame. The photo lands there whatever size it gets on the way.
   void setCloseTarget(const Thumbnail* thumbnail);
-  // The size of the thumbnail's picture, for a page that shows it without a flight. The two calls above take it from their thumbnail. A photo has the shape of its picture as long as React gives no size. The page keeps the picture through commits until React unmounts it, and a page that is not mounted takes none.
+  // The size of the thumbnail's picture, for a page that shows it without a flight. The two calls above take it from their thumbnail. A photo has the shape of its picture until its size is known or it has drawn. The page keeps the picture through commits until React unmounts it, and a page that is not mounted takes none.
   void setPicture(int32_t index, Size picture);
+  // The content of a page has drawn, so from now on a person sees the photo itself, and a later size does not move it. image is the size of the image the shell found in the content, or 0 when it only knows that something shows, which keeps a size from before. It counts as the photo's size as long as React gives none, and React's layout still fills the page then. With no size from either, the photo fills the page from then on, as its layout does. A shell calls it in the frame in which the content starts to fade in, and again when the content shows an image of another size. When a commit brings the content together with its size, syncPages comes first, because until this call a person sees the picture, and that is what stays in place. The page keeps it like the picture. The photo can start to move from the picture's place to its own, so a shell reads frame() after this call too.
+  void setDrawn(int32_t index, Size image);
   // Fills position and returns true when the photo or the revision is another one than at the last true, or when the strip rests there now and did not at the last true. Without photos there is no position. A shell asks after every syncPages and after every frame, because a jump without an animation needs no frame.
   bool takePosition(Position& position);
   // The last revision taken. The index of an event counts in its list, as long as a shell reads the events after every call.
@@ -104,16 +106,24 @@ class ViewerCore {
   // A mounted page with what a shell measured for its photo.
   struct Page : MountedPage {
     Size picture;  // Of its thumbnail, 0 for none.
+    Size found;    // Of the image in its content, 0 for none.
+    bool drawn;    // Whether a person sees the content, and not the picture.
   };
 
-  // Finds the current photo in the list of a new revision, with the pages of the commit before, and tells the engine.
-  void takeList(const Commit& commit, const std::vector<Page>& before);
+  // Finds the current photo in the list of a new revision, with the pages of the commit before, and tells the engine. Returns whether the viewer starts over, at another photo or at a new place of the strip.
+  bool takeList(const Commit& commit, const std::vector<Page>& before);
   // The page of a photo by its number, or null when it is not there.
   static const Page* pageOf(const std::vector<Page>& pages, int32_t id);
-  // The size the engine takes for a photo: its own, or the one of its picture while that is unknown.
+  // The size the engine takes for a photo: the one React gives, the one a shell found, the one of its picture until the content has drawn, or none.
   static Size sizeOf(const Page& page);
-  // Keeps the picture for the current photo and finds where all of the photo would be drawn around it. Every number is 0 for a thumbnail that counts as none, which the engine takes for none too.
+  // What a person saw of a photo that had the shape of box until now and gets another one. before is its page as it was, or null for a photo that is new in its place.
+  static Shown shownOf(const Page* before, Size box, Size shape);
+  // Gives the engine that size. A close that is on its way still lands on its thumbnail then.
+  void tellSize(const Page& page, const Page* before);
+  // Keeps the picture for the current photo and finds the photo around it. Every number is 0 for a thumbnail that counts as none, which the engine takes for none too.
   TriggerRect takeThumbnail(const Thumbnail& thumbnail);
+  // Where all of the current photo would be drawn around the picture of a thumbnail.
+  TriggerRect photoAround(const Thumbnail& thumbnail) const;
   // Whether any part of a photo is on the screen. The strip can be off its place with nothing but the gap beside the current page in view.
   bool shows(int32_t index) const;
   // The part of React's layout that stands for the whole photo, or where the photo fits while React has not laid the page out.
@@ -124,6 +134,8 @@ class ViewerCore {
   std::vector<Page> pages_;
   int32_t itemCount_ = 0;
   int32_t revision_ = 0;
+  // Where the last close lands, if the engine has a target for it.
+  Thumbnail closeThumbnail_{};
   // The position as last taken.
   Position position_{};
   ShellFrame frame_{};
