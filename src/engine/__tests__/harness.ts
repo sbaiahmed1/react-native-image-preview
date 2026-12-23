@@ -160,6 +160,15 @@ function fitRect(page: Size, photo: Size): Rect {
   };
 }
 
+/** Numbers from 0 to 1, the same ones for the same seed. */
+export function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) % 2 ** 32;
+    return state / 2 ** 32;
+  };
+}
+
 function lerp(a: number, b: number, f: number): number {
   return a + (b - a) * f;
 }

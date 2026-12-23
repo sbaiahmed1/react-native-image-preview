@@ -1,6 +1,7 @@
 import {
   freeEngines,
   makeEngine,
+  random,
   THUMBNAIL,
   type Point,
   type TestEngine,
@@ -21,15 +22,6 @@ interface Edges {
   top: number;
   right: number;
   bottom: number;
-}
-
-/** Numbers from 0 to 1, the same ones for the same seed. */
-function random(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state * 1664525 + 1013904223) % 2 ** 32;
-    return state / 2 ** 32;
-  };
 }
 
 function photosOnScreen(t: TestEngine, rtl: boolean): Map<number, Edges> {
