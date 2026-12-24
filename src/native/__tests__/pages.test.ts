@@ -276,6 +276,15 @@ it('goes to a photo of the list, and nowhere without photos', () => {
   expect(goTo(empty, 2, false)).toBe(empty);
 });
 
+it('knows which revision changed the list last, whatever jumps come after it', () => {
+  const jump = goTo(createPages(LETTERS, 2), 5, true);
+  expect(jump).toMatchObject({ revision: 2, listRevision: 1 });
+  const longer = changeList(jump, [...LETTERS, 'j']);
+  expect(longer).toMatchObject({ revision: 3, listRevision: 3 });
+  const again = goTo(longer, 1, false);
+  expect(again).toMatchObject({ revision: 4, listRevision: 3 });
+});
+
 it('is the same object for the same keys, also when some are there twice', () => {
   const pages = createPages(LETTERS, 4);
   expect(changeList(pages, [...LETTERS])).toBe(pages);
@@ -311,6 +320,7 @@ function openViewer() {
     core.syncPages(
       {
         revision: pages.revision,
+        listRevision: pages.listRevision,
         itemCount: pages.keys.length,
         focusIndex: pages.focus,
         jumpRevision: pages.jumpRevision,
@@ -621,6 +631,58 @@ it.each([30, 100])(
     expect([...strip]).toEqual([55]);
     expect(seen.missing).toEqual([]);
     expect(seen.currentIndex).toBe(300);
+  }
+);
+
+it.each([60, 100])(
+  'keeps the strip where a finger caught it while a slider goes on, React is %d ms late',
+  (late) => {
+    for (const calls of [10, 20, 60]) {
+      for (const step of [1, 5]) {
+        const strip = new Set<number>();
+        const hold = ({ engine }: ViewerCore, ms: number) => {
+          const finger = { id: 1, x: 195, y: 422, time: ms / 1000 };
+          if (ms === 450) engine.pointer(PointerPhase.Down, [finger]);
+          if (ms >= 450 && ms < 950) strip.add(engine.output().pagerPosition);
+          if (ms === 950) engine.pointer(PointerPhase.Up, [finger]);
+        };
+        watch(hold, { late, change: slide(calls, step, true) });
+        expect(strip.size).toBe(1);
+        expect([...strip].some(Number.isInteger)).toBe(false);
+      }
+    }
+  }
+);
+
+it.each([60, 100])(
+  'goes on with a swipe on the photo while a filmstrip still rolls, React is %d ms late',
+  (late) => {
+    const lost: string[] = [];
+    for (const calls of [10, 20, 30, 60]) {
+      for (const step of [1, 2, 3, 4, 5]) {
+        for (const start of [300, 325, 350, 375, 400]) {
+          let from = 0;
+          // 1,500 points a second. The finger is claimed with its first move.
+          const swipe = ({ engine }: ViewerCore, ms: number) => {
+            const frame = Math.round(((ms - start) * 120) / 1000);
+            if (frame < 0 || frame > 12) return;
+            const { Down, Move, Up } = PointerPhase;
+            const phase = frame === 0 ? Down : frame < 12 ? Move : Up;
+            const x = 300 - 12.5 * Math.min(frame, 11);
+            if (frame === 0) from = engine.output().currentIndex;
+            engine.pointer(phase, [{ id: 1, x, y: 422, time: ms / 1000 }]);
+            const { currentIndex, pagerPosition } = engine.output();
+            const moved = from + (12.5 * Math.max(0, frame - 1)) / 410;
+            const follows = Math.abs(pagerPosition - moved) < 0.001;
+            const turns = currentIndex === from + 1;
+            if (frame < 12 ? !follows : !turns)
+              lost.push(`${calls} calls of ${step} from ${start} ms`);
+          };
+          watch(swipe, { late, change: slide(calls, step, false) });
+        }
+      }
+    }
+    expect([...new Set(lost)]).toEqual([]);
   }
 );
 

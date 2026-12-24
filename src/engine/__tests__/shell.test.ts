@@ -40,6 +40,7 @@ const CROPPED: TriggerRect = {
 /** The first list, with five photos. */
 const FIRST: Commit = {
   revision: 1,
+  listRevision: 1,
   itemCount: 5,
   focusIndex: 0,
   jumpRevision: 0,
@@ -933,8 +934,9 @@ describe('React commits', () => {
   it('takes no other number of a commit with the same revision', () => {
     const core = makeCore({ index: 2 });
     const before = core.frame();
-    const others = { itemCount: 9, focusIndex: 4, jumpRevision: 7 };
-    core.viewer.syncPages({ ...FIRST, ...others }, [], 0);
+    const others = { listRevision: 7, itemCount: 9, focusIndex: 4 };
+    const commit = { ...FIRST, ...others, jumpRevision: 7 };
+    core.viewer.syncPages(commit, [], 0);
     expect(core.frame()).toEqual(before);
     core.engine.command(Command.GoTo, 8, 0);
     expect(core.frame().currentIndex).toBe(4);
@@ -990,6 +992,32 @@ describe('React commits', () => {
       { focus: 3 }
     );
     expect(core.frame().currentIndex).toBe(2);
+  });
+
+  describe('with a commit that only asks for a jump', () => {
+    it('slides on from its photo when that has no page any more', () => {
+      const core = makeCore({ index: 1 });
+      core.goTo(2, pagesOf({ 102: 2, 103: 3 }));
+      expect(core.frame()).toMatchObject({ currentIndex: 2, pagerPosition: 1 });
+      expect(indexesSent(core)).toEqual([]);
+      core.touches.settle();
+      expect(indexesSent(core)).toEqual([2]);
+    });
+
+    it('leaves the strip under a finger when none of its photos has a page any more', () => {
+      const core = makeCore({ index: 1 });
+      core.touches.drag([300, 422], [200, 422], 100, { release: false });
+      core.goTo(4, pagesOf({ 104: 4 }));
+      expect(core.box(1).pageX).toBeCloseTo(-100, 3);
+      core.touches.now += 8;
+      core.touches.move([[1, [150, 422]]]);
+      expect(core.box(1).pageX).toBeCloseTo(-150, 3);
+      core.touches.advance(100);
+      core.touches.release();
+      core.touches.settle();
+      expect(core.frame().currentIndex).toBe(2);
+      expect(indexesSent(core)).toEqual([2]);
+    });
   });
 
   it('says where it is when it heads for another photo, takes a revision or comes to rest', () => {

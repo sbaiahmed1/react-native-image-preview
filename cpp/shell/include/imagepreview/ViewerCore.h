@@ -20,6 +20,7 @@ struct MountedPage {
 // What a commit of React says about the list.
 struct Commit {
   int32_t revision;      // Starts at 1 and grows with every change of the list and with every jump. A first commit with 0 counts as taken, and the viewer stays empty.
+  int32_t listRevision;  // The revision that last changed the list. The first list counts too, so it is never below 1.
   int32_t itemCount;
   int32_t focusIndex;    // The photo to show first, the one to go to when the photo on screen has left the list, and where a jump goes.
   int32_t jumpRevision;  // The revision that asked for the last jump, 0 for none.
@@ -85,7 +86,7 @@ class ViewerCore {
   Engine& engine();
 
   void setViewport(Size size, Insets insets, bool rtl);
-  // Takes what React says about the list and the pages it has mounted, after every commit, and changes what frame() returns. With the last revision only the pages count. With another one the viewer stays with its photo wherever that is now. If the photo was not mounted at the last call, it moves as far as the nearest page that stayed, which can end at a photo beside it, or to focusIndex when no page stayed. A new jump starts at time, on the clock of the touches.
+  // Takes what React says about the list and the pages it has mounted, after every commit, and changes what frame() returns. With the last revision only the pages count. With a new list the viewer stays with its photo wherever that is now. If the photo was not mounted at the last call, it moves as far as the nearest page that stayed, which can end at a photo beside it, or to focusIndex when no page stayed. A commit with the same list only moves the strip when it asks for a jump, whichever pages are gone. A new jump starts at time, on the clock of the touches.
   void syncPages(const Commit& commit, const MountedPage* pages, int32_t count, double time);
   // Opens the current photo from its thumbnail, or like Engine::openWithoutTrigger when that counts as none. setViewport and a syncPages with the page of this photo have to come first. A picture whose shape is off by more than 1 percent counts as the largest crop of its shape from the middle of the photo, or of the page for content that fills it.
   void openFrom(const Thumbnail& thumbnail, double time);

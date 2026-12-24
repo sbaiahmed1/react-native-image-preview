@@ -93,6 +93,7 @@ export interface EngineExports {
   ipv_core_sync_pages(
     handle: number,
     revision: number,
+    listRevision: number,
     itemCount: number,
     focusIndex: number,
     jumpRevision: number,

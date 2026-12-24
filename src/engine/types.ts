@@ -158,6 +158,8 @@ export interface MountedPage {
 export interface Commit {
   /** Starts at 1 and grows with every change of the list and with every jump. A first commit with 0 counts as taken, and the viewer stays empty. */
   revision: number;
+  /** The revision that last changed the list. The first list counts too, so it is never below 1. */
+  listRevision: number;
   itemCount: number;
   /** The photo to show first, the one to go to when the photo on screen has left the list, and where a jump goes. */
   focusIndex: number;

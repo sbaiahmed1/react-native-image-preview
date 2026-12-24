@@ -457,10 +457,12 @@ export class TestCore {
   readonly touches: TestEngine;
   private readonly last = {
     revision: 0,
+    listRevision: 0,
     jumpRevision: 0,
     jumpAnimated: false,
   };
   private pages: Array<[id: number, index: number]> = [];
+  private count = 0;
 
   constructor(
     readonly viewer: ViewerCore,
@@ -479,18 +481,27 @@ export class TestCore {
     this.viewer.setViewport(width, height, this.rtl);
   }
 
-  /** A React commit with a new revision: another list, or a jump to the photo at focus. */
+  /** A React commit with a new list, which can come with a jump to the photo at focus. */
   edit(
     count: number,
     pages: Array<[id: number, index: number]>,
     { jump, ...options }: CommitOptions & { jump?: 'animated' | 'instant' } = {}
   ): void {
     this.last.revision++;
+    this.last.listRevision = this.last.revision;
     if (jump) {
       this.last.jumpRevision = this.last.revision;
       this.last.jumpAnimated = jump === 'animated';
     }
     this.sync(count, pages, options);
+  }
+
+  /** A React commit that only asks for an animated jump. The list is the same, whichever pages it has mounted. */
+  goTo(focus: number, pages: Array<[id: number, index: number]>): void {
+    this.last.revision++;
+    this.last.jumpRevision = this.last.revision;
+    this.last.jumpAnimated = true;
+    this.sync(this.count, pages, { focus });
   }
 
   /** A React commit with the last revision, and these pages mounted. They are laid out for the current screen. */
@@ -502,6 +513,7 @@ export class TestCore {
     const { width, height } = this.touches;
     Object.assign(this.sizes, sizes);
     this.pages = pages;
+    this.count = count;
     this.viewer.syncPages(
       { ...this.last, itemCount: count, focusIndex: focus },
       pages.map(([id, index]) => {

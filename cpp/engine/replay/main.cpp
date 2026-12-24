@@ -164,16 +164,16 @@ bool pointer(Handle* handle, const Numbers& numbers) {
   return true;
 }
 
-// The line has the five numbers of the commit, the time and the pages, which the function also takes from the scratch memory.
+// The line has the six numbers of the commit, the time and the pages, which the function also takes from the scratch memory.
 bool syncPages(Handle* handle, const Numbers& numbers) {
-  constexpr size_t kBeforePages = 6;
+  constexpr size_t kBeforePages = 7;
   if (numbers.size() % kPageNumbers != kBeforePages || numbers.size() > kScratchPages * kPageNumbers + kBeforePages) {
     return false;
   }
   std::copy(numbers.begin() + kBeforePages, numbers.end(), ipv_scratch(handle));
   const int32_t count = static_cast<int32_t>(numbers.size() / kPageNumbers);
   ipv_core_sync_pages(handle, toInt32(numbers[0]), toInt32(numbers[1]), toInt32(numbers[2]), toInt32(numbers[3]),
-                      toInt32(numbers[4]), numbers[5], count);
+                      toInt32(numbers[4]), toInt32(numbers[5]), numbers[6], count);
   return true;
 }
 

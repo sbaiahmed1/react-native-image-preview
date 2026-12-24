@@ -118,7 +118,8 @@ void ViewerCore::syncPages(const Commit& commit, const MountedPage* pages, int32
   const int32_t lastRevision = std::exchange(revision_, commit.revision);
   const bool isNew = commit.revision != lastRevision;
   const bool hadItems = itemCount_ > 0;
-  const bool startsOver = isNew && takeList(commit, before);
+  // In a commit with the same list a missing page says nothing about its photo.
+  const bool startsOver = isNew && commit.listRevision > lastRevision && takeList(commit, before);
   for (const Page& page : pages_) {
     // The engine can still have the size of another photo at this index when it starts over.
     tellSize(page, startsOver ? nullptr : pageOf(before, page.id));

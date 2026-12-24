@@ -457,6 +457,7 @@ describe('a custom page', () => {
     const content = { width: 4000, height: 3000 };
     const commit = {
       revision: 1,
+      listRevision: 1,
       itemCount: 5,
       focusIndex: 0,
       jumpRevision: 0,

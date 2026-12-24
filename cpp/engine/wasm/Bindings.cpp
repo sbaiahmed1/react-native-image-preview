@@ -153,8 +153,8 @@ void ipv_core_set_viewport(Handle* h, float width, float height, int32_t rtl) {
 }
 
 // Takes the pages from the scratch memory.
-void ipv_core_sync_pages(Handle* h, int32_t revision, int32_t item_count, int32_t focus_index, int32_t jump_revision,
-                         int32_t jump_animated, double time, int32_t count) {
+void ipv_core_sync_pages(Handle* h, int32_t revision, int32_t list_revision, int32_t item_count, int32_t focus_index,
+                         int32_t jump_revision, int32_t jump_animated, double time, int32_t count) {
   MountedPage pages[kScratchPages];
   int32_t n = 0;
   for (int32_t i = 0; i < std::clamp(count, 0, kScratchPages); i++) {
@@ -168,7 +168,8 @@ void ipv_core_sync_pages(Handle* h, int32_t revision, int32_t item_count, int32_
                              p[5] != 0 ? 1 : 0,
                              Rect{length(6), length(7), length(8), length(9)}};
   }
-  h->core.syncPages(Commit{revision, item_count, focus_index, jump_revision, jump_animated}, pages, n, time);
+  h->core.syncPages(Commit{revision, list_revision, item_count, focus_index, jump_revision, jump_animated}, pages, n,
+                    time);
 }
 
 const TakenPosition* ipv_core_take_position(Handle* h) {

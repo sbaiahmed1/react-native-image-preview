@@ -47,7 +47,7 @@ export class ViewerCore {
     this.x.ipv_core_set_viewport(address, width, height, rtl ? 1 : 0);
   }
 
-  /** Takes what React says about the list and the pages it has mounted, after every commit, and changes what frame() returns. With the last revision only the pages count. With another one the viewer stays with its photo wherever that is now. If the photo was not mounted at the last call, it moves as far as the nearest page that stayed, which can end at a photo beside it, or to focusIndex when no page stayed. A new jump starts at time, on the clock of the touches. */
+  /** Takes what React says about the list and the pages it has mounted, after every commit, and changes what frame() returns. With the last revision only the pages count. With a new list the viewer stays with its photo wherever that is now. If the photo was not mounted at the last call, it moves as far as the nearest page that stayed, which can end at a photo beside it, or to focusIndex when no page stayed. A commit with the same list only moves the strip when it asks for a jump, whichever pages are gone. A new jump starts at time, on the clock of the touches. */
   syncPages(commit: Commit, pages: MountedPage[], time: number): void {
     if (pages.length > MAX_PAGES) {
       throw new RangeError(
@@ -81,6 +81,7 @@ export class ViewerCore {
     this.x.ipv_core_sync_pages(
       address,
       commit.revision,
+      commit.listRevision,
       commit.itemCount,
       commit.focusIndex,
       commit.jumpRevision,

@@ -30,6 +30,8 @@ export interface Pages {
   /** The keys of the photos. No two are the same, see uniqueKeys. */
   readonly keys: readonly string[];
   readonly revision: number;
+  /** The revision that last changed the list. */
+  readonly listRevision: number;
   /** The photo the viewer shows or moves to, as far as React knows. */
   readonly center: number;
   /** The center when the revision was made. Native gets this one, so a position alone never changes a prop. */
@@ -204,6 +206,7 @@ export function createPages(
   const pages: Pages = {
     keys: list,
     revision: 1,
+    listRevision: 1,
     center,
     focus: center,
     jumpRevision: 0,
@@ -225,7 +228,8 @@ export function changeList(pages: Pages, keys: readonly string[]): Pages {
     pages.keys.length === 0
       ? clampTo(next.length, pages.initialIndex)
       : followPhoto(pages.keys, next, pages.center);
-  return revise(pages, next, center);
+  const listRevision = pages.revision + 1;
+  return revise({ ...pages, listRevision }, next, center);
 }
 
 /** Asks native to go to a photo. */

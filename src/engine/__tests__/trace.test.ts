@@ -93,6 +93,7 @@ function mountedPage(index: number, zoomable = true): MountedPage {
 /** The first commit, with five photos. */
 const commitAt = (focusIndex: number): Commit => ({
   revision: 1,
+  listRevision: 1,
   itemCount: 5,
   focusIndex,
   jumpRevision: 0,
@@ -164,12 +165,13 @@ describe('traces', () => {
     const before = lines.length;
     const pages = [mountedPage(4), mountedPage(2, false)];
     core.syncPages(commitAt(1), pages, 0.25);
+    const list = { revision: 4, listRevision: 3, itemCount: 5 };
     const jump = { focusIndex: 3, jumpRevision: 2, jumpAnimated: true };
-    core.syncPages({ revision: 4, itemCount: 5, ...jump }, [], 100.123456789);
+    core.syncPages({ ...list, ...jump }, [], 100.123456789);
     const calls = lines.slice(before).filter((l) => l.includes('sync'));
     expect(calls).toEqual([
-      '1 core_sync_pages 1 5 1 0 0 0.25 104 4 4000 3000 1 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0 0.1 0.3333333333333333 300 225',
-      '1 core_sync_pages 4 5 3 2 1 100.123456789',
+      '1 core_sync_pages 1 1 5 1 0 0 0.25 104 4 4000 3000 1 1 0.1 0.3333333333333333 300 225 102 2 4000 3000 0 0 0.1 0.3333333333333333 300 225',
+      '1 core_sync_pages 4 3 5 3 2 1 100.123456789',
     ]);
   });
 
