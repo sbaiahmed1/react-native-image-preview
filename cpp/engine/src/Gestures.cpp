@@ -353,11 +353,15 @@ void EngineState::endPan(Vec2 velocity, Vec2 focus, double time) {
   if (!zoom.animating()) emit(EventType::ZoomSettled, zoom.page(), CloseReason::None, zoom.scale(), 0, 0);
 }
 
-void EngineState::endPinch(double time) {
+bool EngineState::pinchCloses(double time) const {
+  if (gesture != Gesture::Pinching || !config.pinchToCloseEnabled) return false;
   const double raw = zoom.rawScale();
-  const double velocity = zoom.rawScaleVelocity(time);
-  const bool shrinkingFast = raw < 1 && velocity < -config.pinchCloseVelocity;
-  if (config.pinchToCloseEnabled && (raw < config.pinchCloseScale || shrinkingFast)) {
+  const bool shrinkingFast = raw < 1 && zoom.rawScaleVelocity(time) < -config.pinchCloseVelocity;
+  return raw < config.pinchCloseScale || shrinkingFast;
+}
+
+void EngineState::endPinch(double time) {
+  if (pinchCloses(time)) {
     requestClose(CloseReason::Pinch, Vec2{0, 0});
     return;
   }

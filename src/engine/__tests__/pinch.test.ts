@@ -65,6 +65,10 @@ describe('pinch', () => {
     const fast = makeEngine();
     fast.pinch(C, 200, 170, 60);
     expect(fast.eventsOf(EventType.CloseRequested)).toHaveLength(1);
+    const zoomed = makeEngine();
+    zoomed.pinch(C, 100, 300, 300);
+    zoomed.pinch(C, 200, 100, 60);
+    expect(zoomed.eventsOf(EventType.CloseRequested)).toHaveLength(0);
   });
 
   it('reports close progress below fit', () => {

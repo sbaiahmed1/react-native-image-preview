@@ -177,10 +177,12 @@ double Zoom::rawAxis(double shown, double lo, double hi, double dimension) const
 
 void Zoom::beginPinch(Vec2 centroid, float distance, bool closes) {
   stop();
+  pinchStartRaw_ = rawFromShown(scale_);
+  // A pinch that begins again at the scale it had keeps its speed.
+  if (!pinching_ || std::abs(pinchStartRaw_ - raw_) > kPastLimit) historySize_ = 0;
   pinching_ = true;
   closes_ = closes;
   panning_ = false;
-  pinchStartRaw_ = rawFromShown(scale_);
   raw_ = pinchStartRaw_;
   passedLimit_ = pastLimit();
   pinchStartDistance_ = std::max(1.0f, distance);
@@ -190,8 +192,6 @@ void Zoom::beginPinch(Vec2 centroid, float distance, bool closes) {
   pinchY_ = std::clamp(y, 0.0, static_cast<double>(info_.fit.height));
   pinchGapX_ = (x - pinchX_) * scale_;
   pinchGapY_ = (y - pinchY_) * scale_;
-  historyHead_ = 0;
-  historySize_ = 0;
 }
 
 bool Zoom::pinchTo(Vec2 centroid, float distance, double time) {

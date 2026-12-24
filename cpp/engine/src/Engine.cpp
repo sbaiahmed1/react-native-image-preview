@@ -281,12 +281,25 @@ void EngineState::onItemSize(int32_t index, Size size, Shown before) {
   items[static_cast<size_t>(index)].size = size;
   if (index == zoom.page()) {
     const bool wasAnimating = zoom.animating();
+    const bool wasZoomed = zoom.staysZoomed();
     const float scale = zoom.scale();
     // Under a flight the photo is at fit at once.
-    const Shown shown = transition.owns() && !fadesIn() ? Shown::InBox : before;
+    const bool flies = transition.owns() && !fadesIn();
+    // A close starts with the next frame, from the scale that a photo below fit has now.
+    const bool startsClose = closePending && scale < 1 && index == pager.index();
+    // A photo that closes keeps its scale whatever size it gets, like one that was drawn over its page.
+    const bool closes = startsClose || pinchCloses(lastTime);
+    const Shown shown = flies ? Shown::InBox : closes ? Shown::OverPage : before;
     // No time comes with a size, so a photo at rest starts to move with the next frame.
     if (zoom.reshape(fitFor(index), shown, wasAnimating ? lastTime : kForever)) restartZoomGesture();
-    const bool settled = !zoom.animating() && !zoomGesture() && (wasAnimating || zoom.scale() != scale);
+    if (startsClose) zoom.stop();
+    // A zoomed photo under a finger that rests waits for the release, which takes it into its limits.
+    const bool waits = pointers.count() > 0 && wasZoomed && !wasAnimating && zoom.animating() && !zoom.atFit();
+    if (waits) {
+      zoomCaught = true;
+      zoom.stop();
+    }
+    const bool settled = !waits && !zoom.animating() && !zoomGesture() && (wasAnimating || zoom.scale() != scale);
     if (settled && !closing) emit(EventType::ZoomSettled, index, CloseReason::None, zoom.scale(), 0, 0);
   }
   reshapeFlight(box, before);

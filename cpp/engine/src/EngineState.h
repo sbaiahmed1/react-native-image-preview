@@ -203,6 +203,8 @@ struct EngineState {
   void movePinch(double time);
   // Keeps the photo under the fingers that zoom or pan it while a strip or a close drag still moves below it.
   void followFingers();
+  // Whether the fingers pinch the photo and a release would close the viewer now.
+  bool pinchCloses(double time) const;
   void endPinch(double time);
   // Follows a finger from where it is now.
   void startPan(int32_t id, bool afterPinch);
