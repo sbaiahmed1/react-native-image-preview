@@ -241,13 +241,14 @@ export function goTo(pages: Pages, index: number, animated: boolean): Pages {
   return revise(jump, keys, clampTo(keys.length, index));
 }
 
-/** Where a photo is now that native counted in the list of a revision. */
+/** Where a photo is now that native counted in the list of a revision. From a list without photos, it is the one the next list starts at. */
 export function indexNow(
   pages: Pages,
   index: number,
   revision: number
 ): number {
   const { keys } = pages.revisions.get(revision) ?? pages;
+  if (keys.length === 0) return pages.center;
   return followPhoto(keys, pages.keys, index);
 }
 
