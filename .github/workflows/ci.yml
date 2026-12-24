@@ -10,7 +10,27 @@ on:
     types:
       - checks_requested
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Lists the files a pull request changes, so the native builds only run when they can be affected.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      android: ${{ steps.changes.outputs.android }}
+      ios: ${{ steps.changes.outputs.ios }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Find what the change touches
+        id: changes
+        uses: ./.github/actions/changes
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -35,8 +55,21 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 7.0.5
+
+      - name: Check the engine builds as plain C++
+        run: yarn engine:check
+
       - name: Run unit tests
+        env:
+          ENGINE_TRACES: 1
         run: yarn test --maxWorkers=2 --coverage
+
+      - name: Replay the tests on a native build of the engine
+        run: yarn engine:replay host
 
   build-library:
     runs-on: ubuntu-latest
@@ -62,3 +95,72 @@ jobs:
       - name: Build example for Web
         run: |
           yarn example expo export --platform web
+
+  build-android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Install JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Finalize Android SDK
+        run: |
+          /bin/bash -c "yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null"
+
+      - name: Generate the Android project
+        run: |
+          yarn example expo prebuild --platform android
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-${{ hashFiles('yarn.lock', 'example/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build example for Android
+        env:
+          JAVA_OPTS: '-XX:MaxHeapSize=6g'
+        run: |
+          yarn example build:android
+
+  build-ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-latest
+    env:
+      XCODE_VERSION: 26
+      RCT_USE_RN_DEP: 1
+      RCT_USE_PREBUILT_RNCORE: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Use appropriate Xcode version
+        uses: maxim-lobanov/setup-xcode@60606e260d2fc5762a71e64e74b2174e8ea3c8bd # v1.6.0
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Generate the iOS project
+        run: |
+          yarn example expo prebuild --platform ios
+
+      - name: Build example for iOS
+        run: |
+          yarn example build:ios

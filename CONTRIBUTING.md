@@ -68,6 +68,17 @@ Remember to add tests for your change if possible. Run the unit tests by:
 yarn test
 ```
 
+The tests build the gesture engine in `cpp/engine` first, so they need [Emscripten](https://emscripten.org/docs/getting_started/downloads.html). On macOS, run `brew install emscripten`.
+
+The tests use a WebAssembly build of the engine, but the apps compile the same C++ with other compilers. After a change in `cpp/engine` or `cpp/shell`, check that a native build still does the same. The first command runs the tests and records their calls to the engine. The second one repeats these calls on a native build, compares the results and has to end with `0 differences`:
+
+```sh
+ENGINE_TRACES=1 yarn test
+yarn engine:replay host
+```
+
+`host` runs on your computer and needs `clang++`. `ios` uses the running simulator, or the one you name in `IOS_SIMULATOR`. `android` needs an arm64 emulator or device.
+
 ### Commit message convention
 
 We follow the [conventional commits specification](https://www.conventionalcommits.org/en) for our commit messages:

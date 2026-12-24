@@ -1,0 +1,50 @@
+name: Changes
+description: Says which native builds a pull request can affect, from the files it changes. Outside a pull request, or when the files cannot be listed, both run.
+
+outputs:
+  android:
+    description: "'true' when the Android build should run"
+    value: ${{ steps.filter.outputs.android }}
+  ios:
+    description: "'true' when the iOS build should run"
+    value: ${{ steps.filter.outputs.ios }}
+
+runs:
+  using: composite
+  steps:
+    # A file the list does not name runs both builds, so a new kind of file never skips one.
+    - name: Find what the change touches
+      id: filter
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        both() {
+          { echo android=true; echo ios=true; } >> "$GITHUB_OUTPUT"
+        }
+        if [ "$EVENT" != pull_request ] || [ -z "$BASE" ]; then
+          echo "Not a pull request: both builds run."
+          both
+          exit 0
+        fi
+        # HEAD is the pull request merged into its base. --no-renames lists a moved file at both paths.
+        if ! git fetch --quiet --no-tags --depth=1 origin "$BASE" ||
+          ! files="$(git diff --no-renames --name-only "$BASE" HEAD)"; then
+          echo "::warning::Could not list the changed files, so both builds run."
+          both
+          exit 0
+        fi
+        android=false
+        ios=false
+        while IFS= read -r file; do
+          case "$file" in
+            '') ;;
+            android/*) android=true ;;
+            ios/* | *.podspec) ios=true ;;
+            *.md | *.gif | LICENSE | .github/ISSUE_TEMPLATE/*) ;;
+            *) android=true; ios=true ;;
+          esac
+        done <<< "$files"
+        echo "Changed files: $(wc -l <<< "$files" | tr -d ' '). Android build: $android. iOS build: $ios."
+        { echo "android=$android"; echo "ios=$ios"; } >> "$GITHUB_OUTPUT"
