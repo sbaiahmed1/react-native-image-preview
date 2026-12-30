@@ -687,7 +687,8 @@ void EngineState::updateOutput() {
   o.cornerRadius = pose.cornerRadius;
   const bool claimed = gesture == Gesture::Paging || gesture == Gesture::Pinching || gesture == Gesture::Panning ||
                        gesture == Gesture::OneFingerZoom || gesture == Gesture::Dismissing;
-  o.claim = claimed ? Claim::Claimed : gesture == Gesture::Declined ? Claim::Declined : Claim::Undecided;
+  const bool declined = gesture == Gesture::Declined || gesture == Gesture::Passive;
+  o.claim = claimed ? Claim::Claimed : declined ? Claim::Declined : Claim::Undecided;
   o.needsFrame = needsFrame() ? 1 : 0;
 }
 

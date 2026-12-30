@@ -73,6 +73,7 @@ enum class CloseReason : int32_t { None = 0, Swipe = 1, Pinch = 2, Back = 3, Com
 
 enum class TransitionPhase : int32_t { None = 0, Opening = 1, Closing = 2 };
 
+// Declined means that the fingers do nothing until all of them have lifted, so a shell can leave them to the content of a page.
 enum class Claim : int32_t { Undecided = 0, Claimed = 1, Declined = 2 };
 
 // Rects in viewport coordinates.

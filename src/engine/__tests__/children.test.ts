@@ -37,6 +37,29 @@ describe('custom pages and child claims', () => {
     expect(t.out().dismissProgress).toBeGreaterThan(0);
   });
 
+  it('declines a swipe that cannot close the viewer until the finger lifts', () => {
+    const t = makeEngine({ config: { swipeToCloseEnabled: 0 } });
+    t.drag([195, 422], [195, 522], 200, { release: false });
+    expect(t.out().claim).toBe(Claim.Declined);
+    t.move([[1, [80, 522]]]);
+    expect(t.out().claim).toBe(Claim.Declined);
+    expect(t.out().pagerPosition).toBe(0);
+    t.up(1, [80, 522]);
+    expect(t.out().claim).toBe(Claim.Undecided);
+    t.drag([300, 422], [200, 422], 200, { release: false });
+    expect(t.out().claim).toBe(Claim.Claimed);
+  });
+
+  it('declines a pinch on a page that cannot zoom', () => {
+    const t = makeEngine();
+    t.engine.setItemZoomable(0, false);
+    t.pinch([195, 422], 100, 200, 300, { release: false });
+    expect(t.out().claim).toBe(Claim.Declined);
+    expect(t.page().scale).toBe(1);
+    t.release();
+    expect(t.out().claim).toBe(Claim.Undecided);
+  });
+
   it('returns a page made non-zoomable while zoomed to fit', () => {
     const t = makeEngine();
     t.pinch([195, 422], 100, 200, 300);
