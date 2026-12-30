@@ -302,6 +302,57 @@ describe('shell frame', () => {
     expect(core.engine.fitInfo(0).fit).toEqual(PAGE);
   });
 
+  it.each<[string, (core: TestCore) => void]>([
+    ['rests', () => {}],
+    ['opens from a thumbnail', (core) => core.openFrom(thumbnail(SQUARE), 0)],
+    ['opens without one', ({ engine }) => engine.openWithoutTrigger(0)],
+    [
+      'opens under Reduce Motion',
+      ({ engine }) => {
+        engine.setReduceMotion(true);
+        engine.openWithoutTrigger(0);
+      },
+    ],
+    ['turns a page', ({ engine }) => engine.command(Command.Next, 0, 0)],
+    ['zooms', ({ engine }) => engine.command(Command.ZoomIn, 0, 0)],
+    [
+      'glides',
+      (core) => {
+        core.zoomTo(3);
+        core.touches.drag([195, 422], [235, 442], 60);
+      },
+    ],
+    [
+      'springs back to its edge',
+      (core) => {
+        core.zoomTo(2);
+        core.touches.drag([100, 422], [380, 422], 200, { holdMs: 100 });
+      },
+    ],
+    [
+      'springs back from a pinch below fit',
+      ({ touches }) => touches.pinch([195, 422], 200, 170, 200),
+    ],
+    [
+      'springs back from a close drag',
+      ({ touches }) =>
+        touches.drag([195, 322], [215, 382], 200, { holdMs: 100 }),
+    ],
+    ['fades its chrome', ({ touches }) => touches.tap([195, 422])],
+  ])('moves nothing after the screen turns when it %s', (_, start) => {
+    const core = makeCore({ index: 1 });
+    start(core);
+    core.touches.advance(30);
+    core.setViewport(844, 390);
+    const { pages, pageCount } = core.frame();
+    for (let i = 0; i < 60; i++) {
+      core.touches.advance(1000 / 120);
+      expect(core.frame()).toMatchObject({ pages, pageCount });
+      expect(core.frame().contentOpacity).toBe(1);
+    }
+    expect(core.frame().needsFrame).toBe(false);
+  });
+
   it('keeps a zoom running when the size of the screen stays the same', () => {
     const core = makeCore();
     core.touches.doubleTap([195, 422]);

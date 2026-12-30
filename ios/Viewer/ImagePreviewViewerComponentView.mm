@@ -107,6 +107,8 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   ImagePreviewFrameClock *_clock;
   std::unique_ptr<ViewerSession> _session;
   BOOL _isInBackground;
+  // Whether UIKit gives the screen another size, which is the only time its animation moves the photos.
+  BOOL _isTurning;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider
@@ -264,7 +266,11 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
 
   // One transaction, so what the presenter and a worklet do for an event shows in the same frame.
   [CATransaction begin];
-  [self placeLayersWithoutAnimation];
+  if (_isTurning) {
+    [self placeLayers];
+  } else {
+    [self placeLayersWithoutAnimation];
+  }
   if (UIView.inheritedAnimationDuration > 0) {
     // What a worklet moves must not join an animation of UIKit.
     [UIView performWithoutAnimation:^{
@@ -466,6 +472,25 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   _presenter = nil;
 }
 
+// React answers a new size of the screen later, so a viewer that fills the presenter takes that size itself. Any other has the frame of React, also after a turn in which it did fill.
+- (void)fillPresenter
+{
+  UIView *superview = self.superview;
+  UIView *screen = _presenter.viewIfLoaded;
+  // Off the screen it has no size yet, or the one from the last time.
+  if (screen.window == nil) {
+    return;
+  }
+  // Compared in the numbers of React, because the screen can turn again before React answers.
+  CGRect frame = RCTCGRectFromRect(_layoutMetrics.frame);
+  CGRect laidOut = [superview convertRect:frame toView:screen];
+  if (CGRectEqualToRect(laidOut, CGRect{CGPointZero, _presenter.contentSize})) {
+    frame = [superview convertRect:screen.bounds fromView:screen];
+  }
+  self.center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
+  self.bounds = CGRect{CGPointZero, frame.size};
+}
+
 - (void)presenterDidShow
 {
   _session->wantsOpen = true;
@@ -473,6 +498,21 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
     [self openIfWanted];
     [self render];
   }
+}
+
+// The engine rests after a new size, so the animation of UIKit only leads from one place to the other.
+- (void)presenterDidResize
+{
+  if (_session->isMounting) {
+    return;
+  }
+  // From here on, because new bounds can bring new insets, and those draw on the spot.
+  _isTurning = YES;
+  [self fillPresenter];
+  [self updateViewport];
+  [self openIfWanted];
+  [self render];
+  _isTurning = NO;
 }
 
 - (void)closeFromPresenter
@@ -602,6 +642,8 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
     // Nobody tells a viewer without a presenter that it is on the screen.
     _session->wantsOpen = true;
   }
+  [self fillPresenter];
+  // Only now, so that the engine never gets a size of React that the screen has left behind.
   _session->isMounting = false;
   [self updateConfig];
   [self updateReduceMotion];

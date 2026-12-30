@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol ImagePreviewPresentedViewer <NSObject>
 // Sent once for every request, when the controller is on the screen. A viewer that is set later gets it too.
 - (void)presenterDidShow;
+// Inside the layout pass of UIKit that gives the view of the controller another size, and inside its animation when the screen turns.
+- (void)presenterDidResize;
 // The VoiceOver escape gesture.
 - (void)closeFromPresenter;
 @end
@@ -31,6 +33,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) id<ImagePreviewPresenterDelegate> delegate;
 // To be set back to nil when the viewer is unmounted, because React Native uses its view again.
 @property (nonatomic, weak, nullable) id<ImagePreviewPresentedViewer> viewer;
+
+// The size React has laid the content out for. After a turn of the screen it is the one from before until React answers.
+@property (nonatomic) CGSize contentSize;
 
 // Whether the newest request still wants to be on the screen.
 @property (nonatomic, readonly, getter=isRequested) BOOL requested;

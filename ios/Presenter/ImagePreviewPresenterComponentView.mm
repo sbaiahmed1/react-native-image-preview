@@ -121,8 +121,9 @@ using namespace facebook::react;
 
 - (void)boundsDidChange:(CGRect)newBounds
 {
-  // Not at once, because UIKit is in the middle of a layout, and its animation must not move the content.
+  // Not at once, because UIKit is in the middle of a layout, and its animation must not move what React lays out.
   [self updateContentSize:newBounds.size updateMode:EventQueue::UpdateMode::Asynchronous];
+  [_controller.viewer presenterDidResize];
 }
 
 - (void)presenterDidShowRequest:(NSInteger)request
@@ -151,6 +152,13 @@ using namespace facebook::react;
 - (void)updateState:(const State::Shared &)state oldState:(const State::Shared &)oldState
 {
   _state = std::static_pointer_cast<const ImagePreviewPresenterViewShadowNode::ConcreteState>(state);
+}
+
+- (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+           oldLayoutMetrics:(const LayoutMetrics &)oldLayoutMetrics
+{
+  [super updateLayoutMetrics:layoutMetrics oldLayoutMetrics:oldLayoutMetrics];
+  _controller.contentSize = RCTCGSizeFromSize(layoutMetrics.frame.size);
 }
 
 - (void)mountChildComponentView:(UIView<RCTComponentViewProtocol> *)childComponentView index:(NSInteger)index
