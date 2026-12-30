@@ -98,6 +98,8 @@ class ViewerCore {
   void setDrawn(int32_t index, Size image);
   // Fills position and returns true when the photo or the revision is another one than at the last true, or when the strip rests there now and did not at the last true. Without photos there is no position. A shell asks after every syncPages and after every frame, because a jump without an animation needs no frame.
   bool takePosition(Position& position);
+  // Fills offset with how far the strip has moved the pages to the left of where React laid them out, which is negative right to left, and returns true while the strip rests. A shell gives it to React's measure() when it is another one than before. From the start of a close there is none, because it would cost the flight a commit.
+  bool stripOffset(double& offset) const;
   // The last revision taken. The index of an event counts in its list, as long as a shell reads the events after every call.
   int32_t revision() const;
   // Rebuilt from the engine on every call.

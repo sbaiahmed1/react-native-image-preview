@@ -182,6 +182,12 @@ const TakenPosition* ipv_core_take_position(Handle* h) {
 
 int32_t ipv_core_revision(Handle* h) { return h->core.revision(); }
 
+// Not a number while there is none.
+double ipv_core_strip_offset(Handle* h) {
+  double offset = 0;
+  return h->core.stripOffset(offset) ? offset : std::nan("");
+}
+
 const ShellFrame* ipv_core_frame(Handle* h) { return &h->core.frame(); }
 
 int32_t ipv_core_frame_size() { return static_cast<int32_t>(sizeof(ShellFrame)); }

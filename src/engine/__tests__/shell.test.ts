@@ -351,6 +351,62 @@ describe('shell frame', () => {
     });
   });
 
+  describe.each<[string, boolean, number]>([
+    ['left to right', false, 1],
+    ['right to left', true, -1],
+  ])('for measure(), in a layout from %s', (_, rtl, side) => {
+    const offsetOf = (core: TestCore) => core.viewer.stripOffset();
+
+    it('says how far the pages have moved once the strip rests', () => {
+      const core = makeCore({ index: 1, rtl });
+      expect(offsetOf(core)).toBe(side * 410);
+      core.engine.command(Command.Next, 0, 0);
+      expect(offsetOf(core)).toBeNull();
+      core.touches.advance(100);
+      expect(offsetOf(core)).toBeNull();
+      core.touches.settle();
+      expect(offsetOf(core)).toBe(side * 820);
+      core.zoomTo(2);
+      expect(offsetOf(core)).toBe(side * 820);
+    });
+
+    it('counts with the screen and the gap of now', () => {
+      const core = makeCore({ index: 2, rtl });
+      core.setViewport(844, 390);
+      expect(offsetOf(core)).toBe(side * 1728);
+      core.engine.setConfig({ pageGap: 0 });
+      expect(offsetOf(core)).toBe(side * 1688);
+    });
+
+    it('is exact in the middle of 100,000 photos', () => {
+      const core = makeCore({
+        count: 100_000,
+        index: 50_001,
+        rtl,
+        mounted: [],
+      });
+      core.engine.setConfig({ pageGap: 20.5 });
+      expect(offsetOf(core)).toBe(side * 50_001 * 410.5);
+    });
+  });
+
+  it('has no offset for measure() without a screen and once it closes', () => {
+    const core = makeCore({ index: 1 });
+    core.setViewport(0, 0);
+    expect(core.viewer.stripOffset()).toBeNull();
+    core.setViewport(390, 844);
+    core.engine.command(Command.Close, 0, 0);
+    core.touches.settle();
+    expect(core.eventsOf(EventType.Closed)).toHaveLength(1);
+    expect(core.viewer.stripOffset()).toBeNull();
+  });
+
+  it('starts at 0 again when the list gets empty', () => {
+    const core = makeCore({ index: 3 });
+    core.edit(0, []);
+    expect(core.viewer.stripOffset()).toBe(0);
+  });
+
   it('follows the finger to a hundredth of a point in the middle of 100,000 photos', () => {
     const index = 50_000;
     const core = makeCore({
@@ -847,6 +903,7 @@ describe('shell frame', () => {
     expect(() => viewer.syncPages(FIRST, [], 0)).toThrow(message);
     expect(() => viewer.takePosition()).toThrow(message);
     expect(() => viewer.revision()).toThrow(message);
+    expect(() => viewer.stripOffset()).toThrow(message);
     const from = thumbnail(SQUARE);
     expect(() => viewer.openFrom(from, 0)).toThrow(message);
     expect(() => viewer.setCloseTarget(from)).toThrow(message);

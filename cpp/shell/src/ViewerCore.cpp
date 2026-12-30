@@ -223,6 +223,18 @@ bool ViewerCore::takePosition(Position& position) {
   return true;
 }
 
+bool ViewerCore::stripOffset(double& offset) const {
+  const Output& o = engine_.output();
+  const Size page = pageSizeOf(engine_);
+  const bool closes = engine_.closePending() || o.transitionPhase == TransitionPhase::Closing;
+  if (!isKnown(page) || closes || engine_.pageX(o.currentIndex) != 0) return false;
+  const bool rtl = engine_.pageX(1) < engine_.pageX(0);
+  // Not from pageX, which is a float and off by a point after some ten thousand photos.
+  const double moved = o.currentIndex * std::max(0.0, page.width + engine_.config().pageGap);
+  offset = rtl ? -moved : moved;
+  return true;
+}
+
 int32_t ViewerCore::revision() const { return revision_; }
 
 const ShellFrame& ViewerCore::frame() {

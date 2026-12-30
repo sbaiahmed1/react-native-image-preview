@@ -163,6 +163,12 @@ export class ViewerCore {
     return this.x.ipv_core_revision(this.engine.address);
   }
 
+  /** How far the strip has moved the pages to the left of where React laid them out, negative right to left. null while it moves, and from the start of a close, when nothing is worth a commit any more. */
+  stripOffset(): number | null {
+    const offset = this.x.ipv_core_strip_offset(this.engine.address);
+    return Number.isNaN(offset) ? null : offset;
+  }
+
   /** Works out the frame from where the engine is now. */
   frame(): ShellFrame {
     const pointer = this.x.ipv_core_frame(this.engine.address);

@@ -104,6 +104,7 @@ export interface EngineExports {
   ): void;
   ipv_core_take_position(handle: number): number;
   ipv_core_revision(handle: number): number;
+  ipv_core_strip_offset(handle: number): number;
   ipv_core_frame(handle: number): number;
   ipv_core_frame_size(): number;
   ipv_core_open_from(

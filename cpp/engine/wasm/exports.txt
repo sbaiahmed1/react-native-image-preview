@@ -30,6 +30,7 @@ _ipv_core_set_viewport
 _ipv_core_sync_pages
 _ipv_core_take_position
 _ipv_core_revision
+_ipv_core_strip_offset
 _ipv_core_frame
 _ipv_core_frame_size
 _ipv_core_open_from

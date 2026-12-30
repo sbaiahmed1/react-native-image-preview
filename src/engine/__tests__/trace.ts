@@ -24,6 +24,7 @@ const READS: CallName[] = [
   'ipv_release_velocity',
   'ipv_core_frame_size',
   'ipv_core_revision',
+  'ipv_core_strip_offset',
   'ipv_core_picture_rect',
   'ipv_math_spring',
   'ipv_math_spring_amplitude',
