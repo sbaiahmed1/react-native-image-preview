@@ -174,7 +174,7 @@ function StateLine({
   );
 }
 
-export default function ViewerScreen() {
+export default function ViewerScreen({ onBack }: { onBack: () => void }) {
   const [photos, setPhotos] = useState(PHOTOS);
   const [visible, setVisible] = useState(false);
   const [{ index, scale, event }, setState] = useState({
@@ -302,6 +302,9 @@ export default function ViewerScreen() {
   return (
     <>
       <ScrollView contentContainerStyle={styles.grid}>
+        <View style={styles.back}>
+          <Button title="Back" onPress={onBack} />
+        </View>
         {photos.map(({ key, title, thumbnail }, i) => (
           <Pressable
             key={key}
@@ -366,6 +369,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
     paddingVertical: 80,
+  },
+  back: {
+    width: '100%',
+    alignItems: 'center',
   },
   thumbnail: {
     width: 96,

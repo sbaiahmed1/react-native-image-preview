@@ -11,4 +11,10 @@ export interface NativeProps extends ViewProps {
   onRequestClose?: CodegenTypes.DirectEventHandler<null>;
 }
 
-export default codegenNativeComponent<NativeProps>('ImagePreviewPresenterView');
+// The shadow node is written by hand, in cpp/react.
+export default codegenNativeComponent<NativeProps>(
+  'ImagePreviewPresenterView',
+  {
+    interfaceOnly: true,
+  }
+);
