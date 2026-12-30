@@ -137,6 +137,14 @@ jobs:
         run: |
           yarn example build:android
 
+      - name: Keep the Android app
+        uses: actions/upload-artifact@v7
+        with:
+          path: example/android/app/build/outputs/apk/debug/app-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
+
   build-ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
@@ -164,3 +172,16 @@ jobs:
       - name: Build example for iOS
         run: |
           yarn example build:ios
+
+      # The zip of an upload drops the file permissions, a tar file keeps them.
+      - name: Pack the iOS app
+        run: |
+          tar -czf example.app.tar.gz -C ~/Library/Developer/Xcode/DerivedData/example-*/Build/Products/Debug-iphonesimulator example.app
+
+      - name: Keep the iOS app
+        uses: actions/upload-artifact@v7
+        with:
+          path: example.app.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 3
