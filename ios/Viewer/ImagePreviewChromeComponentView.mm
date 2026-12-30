@@ -19,4 +19,16 @@ using namespace facebook::react;
   return self;
 }
 
+- (void)setVisibility:(CGFloat)visibility
+{
+  self.alpha = visibility;
+  self.userInteractionEnabled = visibility >= 0.5;
+}
+
+- (void)prepareForRecycle
+{
+  [super prepareForRecycle];
+  [self setVisibility:1];
+}
+
 @end

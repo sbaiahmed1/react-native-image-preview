@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Holds the strip of pages and the chrome.
+// Shows the photos where the engine puts them, with the chrome of the app above. Sits inside the presenter.
 @interface ImagePreviewViewerComponentView : RCTViewComponentView
 @end
 
