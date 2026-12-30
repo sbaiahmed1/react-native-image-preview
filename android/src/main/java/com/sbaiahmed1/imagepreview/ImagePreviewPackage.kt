@@ -9,6 +9,7 @@ import com.sbaiahmed1.imagepreview.presenter.PresenterViewManager
 import com.sbaiahmed1.imagepreview.trigger.TriggerViewManager
 import com.sbaiahmed1.imagepreview.viewer.ChromeViewManager
 import com.sbaiahmed1.imagepreview.viewer.PageViewManager
+import com.sbaiahmed1.imagepreview.viewer.StripViewManager
 import com.sbaiahmed1.imagepreview.viewer.ViewerViewManager
 
 class ImagePreviewPackage : BaseReactPackage() {
@@ -18,6 +19,7 @@ class ImagePreviewPackage : BaseReactPackage() {
       listOf(
           PresenterViewManager(),
           ViewerViewManager(),
+          StripViewManager(),
           PageViewManager(),
           ChromeViewManager(),
           TriggerViewManager(),

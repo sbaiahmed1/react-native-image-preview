@@ -181,6 +181,9 @@
         "ImagePreviewViewerView": {
           "className": "ImagePreviewViewerComponentView"
         },
+        "ImagePreviewStripView": {
+          "className": "ImagePreviewStripComponentView"
+        },
         "ImagePreviewPageView": {
           "className": "ImagePreviewPageComponentView"
         },

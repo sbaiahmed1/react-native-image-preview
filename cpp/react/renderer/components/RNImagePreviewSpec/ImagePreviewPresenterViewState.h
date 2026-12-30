@@ -18,11 +18,16 @@ class ImagePreviewPresenterViewState final {
 
 #ifdef RN_SERIALIZABLE_STATE
   ImagePreviewPresenterViewState(
-      const ImagePreviewPresenterViewState & /*previousState*/,
+      const ImagePreviewPresenterViewState &previousState,
       folly::dynamic data)
-      : size(Size{
-            .width = static_cast<Float>(data["width"].getDouble()),
-            .height = static_cast<Float>(data["height"].getDouble())}) {}
+      : size(previousState.size) {
+    if (auto width = data.get_ptr("width")) {
+      size.width = static_cast<Float>(width->getDouble());
+    }
+    if (auto height = data.get_ptr("height")) {
+      size.height = static_cast<Float>(height->getDouble());
+    }
+  }
 
   folly::dynamic getDynamic() const {
     return folly::dynamic::object("width", size.width)("height", size.height);

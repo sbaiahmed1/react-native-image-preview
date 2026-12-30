@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Holds the pages and the chrome.
+// Holds the strip of pages and the chrome.
 @interface ImagePreviewViewerComponentView : RCTViewComponentView
 @end
 

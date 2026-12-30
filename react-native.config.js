@@ -5,6 +5,7 @@ module.exports = {
         componentDescriptors: [
           'ImagePreviewPresenterViewComponentDescriptor',
           'ImagePreviewViewerViewComponentDescriptor',
+          'ImagePreviewStripViewComponentDescriptor',
           'ImagePreviewPageViewComponentDescriptor',
           'ImagePreviewChromeViewComponentDescriptor',
           'ImagePreviewTriggerViewComponentDescriptor',

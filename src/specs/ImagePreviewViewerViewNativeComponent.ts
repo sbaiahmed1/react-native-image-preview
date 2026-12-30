@@ -108,7 +108,4 @@ export const Commands = codegenNativeCommands<NativeCommands>({
   supportedCommands: ['close', 'zoomIn', 'zoomOut', 'resetZoom', 'sendFrame'],
 });
 
-// The shadow node is written by hand, in cpp/react.
-export default codegenNativeComponent<NativeProps>('ImagePreviewViewerView', {
-  interfaceOnly: true,
-});
+export default codegenNativeComponent<NativeProps>('ImagePreviewViewerView');

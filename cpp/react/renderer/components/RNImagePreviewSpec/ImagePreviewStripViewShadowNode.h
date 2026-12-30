@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImagePreviewViewerViewState.h"
+#include "ImagePreviewStripViewState.h"
 
 #include <react/renderer/components/RNImagePreviewSpec/EventEmitters.h>
 #include <react/renderer/components/RNImagePreviewSpec/Props.h>
@@ -8,14 +8,14 @@
 
 namespace facebook::react {
 
-extern const char ImagePreviewViewerViewComponentName[];
+extern const char ImagePreviewStripViewComponentName[];
 
-class ImagePreviewViewerViewShadowNode final
+class ImagePreviewStripViewShadowNode final
     : public ConcreteViewShadowNode<
-          ImagePreviewViewerViewComponentName,
-          ImagePreviewViewerViewProps,
-          ImagePreviewViewerViewEventEmitter,
-          ImagePreviewViewerViewState> {
+          ImagePreviewStripViewComponentName,
+          ImagePreviewStripViewProps,
+          ImagePreviewStripViewEventEmitter,
+          ImagePreviewStripViewState> {
  public:
   using ConcreteViewShadowNode::ConcreteViewShadowNode;
 

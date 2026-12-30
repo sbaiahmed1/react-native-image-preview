@@ -20,6 +20,7 @@ import {
 
 import NativeChrome from '../specs/ImagePreviewChromeViewNativeComponent';
 import NativePage from '../specs/ImagePreviewPageViewNativeComponent';
+import NativeStrip from '../specs/ImagePreviewStripViewNativeComponent';
 import NativeViewer, {
   Commands,
   type NativeProps,
@@ -376,16 +377,18 @@ export function Viewer({
         committed.current.handlers.onLongPress?.({ index, x, y });
       }}
     >
-      {pages.mounted.map(({ key, index }) => (
-        <MemoPage
-          key={key}
-          photo={key}
-          index={index}
-          item={drawn.items[index]!}
-          viewerSize={size}
-          gap={props.pageGap ?? PAGE_GAP}
-        />
-      ))}
+      <NativeStrip pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+        {pages.mounted.map(({ key, index }) => (
+          <MemoPage
+            key={key}
+            photo={key}
+            index={index}
+            item={drawn.items[index]!}
+            viewerSize={size}
+            gap={props.pageGap ?? PAGE_GAP}
+          />
+        ))}
+      </NativeStrip>
       <NativeChrome pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         {chrome}
       </NativeChrome>

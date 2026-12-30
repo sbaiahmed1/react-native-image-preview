@@ -18,8 +18,6 @@ class ImagePreviewChromeViewShadowNode final
           ImagePreviewChromeViewState> {
  public:
   using ConcreteViewShadowNode::ConcreteViewShadowNode;
-
-  Point getContentOriginOffset(bool includeTransform) const override;
 };
 
 } // namespace facebook::react

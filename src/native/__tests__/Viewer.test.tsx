@@ -151,11 +151,30 @@ it('tells native which pages are custom and what a screen reader says', async ()
   ]);
 });
 
-it('puts the chrome above the pages and lets touches through beside it', async () => {
+it('puts the pages into a strip that fills the viewer and takes no touches itself', async () => {
+  await render(viewerOf('abc'));
+  const strip = viewer().children[0] as TestInstance;
+  expect(strip.type).toBe('ImagePreviewStripView');
+  const inStrip = strip.children as TestInstance[];
+  expect(inStrip.map(({ props }) => props.photo)).toEqual([...'abc']);
+  expect(strip.props).toMatchObject({
+    pointerEvents: 'box-none',
+    style: StyleSheet.absoluteFill,
+  });
+});
+
+it('puts the chrome beside the strip, above the pages, and lets touches through beside it', async () => {
   await render(viewerOf('abc', { chrome: <Text>Close</Text> }));
-  const chrome = viewer().children.at(-1) as TestInstance;
-  expect(chrome.type).toBe('ImagePreviewChromeView');
-  expect(chrome.props.pointerEvents).toBe('box-none');
+  const layers = viewer().children as TestInstance[];
+  expect(layers.map(({ type }) => type)).toEqual([
+    'ImagePreviewStripView',
+    'ImagePreviewChromeView',
+  ]);
+  const chrome = layers[1]!;
+  expect(chrome.props).toMatchObject({
+    pointerEvents: 'box-none',
+    style: StyleSheet.absoluteFill,
+  });
   expect(screen.getByText('Close').parent).toBe(chrome);
 });
 

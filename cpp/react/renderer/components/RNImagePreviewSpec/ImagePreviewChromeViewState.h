@@ -8,29 +8,26 @@
 
 namespace facebook::react {
 
-// The room the keyboard takes, and the offset of the strip, which moves the pages but not the chrome.
+// The room the keyboard takes, in points.
 class ImagePreviewChromeViewState final {
  public:
   ImagePreviewChromeViewState() = default;
 
-  ImagePreviewChromeViewState(Float bottomPadding_, Float stripOffset_)
-      : bottomPadding(bottomPadding_), stripOffset(stripOffset_) {}
+  explicit ImagePreviewChromeViewState(Float bottomPadding_)
+      : bottomPadding(bottomPadding_) {}
 
 #ifdef RN_SERIALIZABLE_STATE
   ImagePreviewChromeViewState(
       const ImagePreviewChromeViewState & /*previousState*/,
       folly::dynamic data)
-      : bottomPadding(static_cast<Float>(data["bottomPadding"].getDouble())),
-        stripOffset(static_cast<Float>(data["stripOffset"].getDouble())) {}
+      : bottomPadding(static_cast<Float>(data["bottomPadding"].getDouble())) {}
 
   folly::dynamic getDynamic() const {
-    return folly::dynamic::object("bottomPadding", bottomPadding)(
-        "stripOffset", stripOffset);
+    return folly::dynamic::object("bottomPadding", bottomPadding);
   }
 #endif
 
   Float bottomPadding{0};
-  Float stripOffset{0};
 };
 
 } // namespace facebook::react

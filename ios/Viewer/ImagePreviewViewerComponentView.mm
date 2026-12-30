@@ -1,6 +1,6 @@
 #import "ImagePreviewViewerComponentView.h"
 
-#import <react/renderer/components/RNImagePreviewSpec/ImagePreviewViewerViewComponentDescriptor.h>
+#import <react/renderer/components/RNImagePreviewSpec/ComponentDescriptors.h>
 
 using namespace facebook::react;
 

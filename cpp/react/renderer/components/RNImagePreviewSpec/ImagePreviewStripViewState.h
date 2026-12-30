@@ -8,17 +8,17 @@
 
 namespace facebook::react {
 
-// How far native has moved the strip of pages, so measure() finds a page where it shows.
-class ImagePreviewViewerViewState final {
+// How far native has moved the pages, in points. Positive to the left, so it is negative when the list runs from right to left.
+class ImagePreviewStripViewState final {
  public:
-  ImagePreviewViewerViewState() = default;
+  ImagePreviewStripViewState() = default;
 
-  explicit ImagePreviewViewerViewState(Float stripOffset_)
+  explicit ImagePreviewStripViewState(Float stripOffset_)
       : stripOffset(stripOffset_) {}
 
 #ifdef RN_SERIALIZABLE_STATE
-  ImagePreviewViewerViewState(
-      const ImagePreviewViewerViewState & /*previousState*/,
+  ImagePreviewStripViewState(
+      const ImagePreviewStripViewState & /*previousState*/,
       folly::dynamic data)
       : stripOffset(static_cast<Float>(data["stripOffset"].getDouble())) {}
 
