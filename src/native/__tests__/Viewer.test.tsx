@@ -554,6 +554,62 @@ it('keeps count of the lists while React hides it', async () => {
   expect(onIndexChange.mock.calls).toEqual([[7]]);
 });
 
+it.each<[string, (handle: ViewerHandle) => Promise<unknown>]>([
+  ['the app closes it', (handle) => act(() => handle.close())],
+  [
+    'a person closes it',
+    () => send('closeRequest', { index: 3, revision: 1, reason: 'swipe' }),
+  ],
+])(
+  'has closed when React hides it while %s, and goes on when it is back',
+  async (_, close) => {
+    const handle = createRef<ViewerHandle>();
+    const onClosed = jest.fn();
+    const props = { ref: handle, onClosed, initialIndex: 2 };
+    const show = (mode: 'visible' | 'hidden', keys: string) => (
+      <Activity mode={mode}>{viewerOf(keys, props)}</Activity>
+    );
+    await render(show('visible', 'abcde'));
+    await send('position', at(3, 1, true));
+    await close(handle.current!);
+    const { onClosed: late } = mockRendered.at(-1)!;
+    await screen.rerender(show('hidden', 'xyzabcde'));
+    // The number in the last list that showed.
+    expect(onClosed.mock.calls).toEqual([[3]]);
+    await callNative(late, { index: 3, revision: 1 });
+    await screen.rerender(show('visible', 'xyzabcde'));
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(viewer().props).toMatchObject({ revision: 2, itemCount: 8 });
+    await act(() => handle.current!.goTo(1, false));
+    expect(viewer().props).toMatchObject({ revision: 3, focusIndex: 1 });
+  }
+);
+
+it('has closed when the app takes it away in the middle of a close', async () => {
+  const onClosed = jest.fn();
+  const App = ({ visible }: { visible: boolean }) => (
+    <Text>{visible && viewerOf('abc', { initialIndex: 1, onClosed })}</Text>
+  );
+  await render(<App visible />);
+  await send('closeRequest', { index: 1, revision: 1, reason: 'swipe' });
+  await screen.rerender(<App visible={false} />);
+  expect(onClosed.mock.calls).toEqual([[1]]);
+});
+
+it('says nothing about a close when React hides an open viewer, renders twice or takes it away', async () => {
+  const onClosed = jest.fn();
+  const show = (mode: 'visible' | 'hidden') => (
+    <StrictMode>
+      <Activity mode={mode}>{viewerOf('abc', { onClosed })}</Activity>
+    </StrictMode>
+  );
+  await render(show('visible'));
+  await screen.rerender(show('hidden'));
+  await screen.rerender(show('visible'));
+  await screen.unmount();
+  expect(onClosed).not.toHaveBeenCalled();
+});
+
 it('keeps where native says it is while React draws another list', async () => {
   await render(viewerOf('abcdefghi', { initialIndex: 2 }));
   whileDrawing = () => {

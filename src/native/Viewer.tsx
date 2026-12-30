@@ -325,6 +325,22 @@ export function Viewer({
     committed.current.handlers.onIndexChange?.(index);
   };
 
+  /** Tells the app that the viewer has closed. */
+  const endClose = (event: Named) => {
+    // Native answers every close, also one from before the app heard that the viewer has closed.
+    if (!taken.current.closing) return;
+    const { index } = find(event);
+    // The list that came during the close counts from now on.
+    const kept = { ...taken.current, closing: null };
+    taken.current = take(kept, committed.current.asked);
+    drawIfNew();
+    committed.current.handlers.onClosed?.(index);
+  };
+
+  // React takes the native view away when it hides or unmounts the viewer, and then native never says that it has closed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- endClose reads nothing but refs.
+  useLayoutEffect(() => () => endClose(taken.current.pages.heard), []);
+
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     const isSame = width === size.width && height === size.height;
@@ -363,16 +379,7 @@ export function Viewer({
         const { reason } = nativeEvent;
         committed.current.handlers.onCloseRequest?.({ index, reason });
       }}
-      onClosed={({ nativeEvent }) => {
-        // Native answers every close, also one from before the app heard that the viewer has closed.
-        if (!taken.current.closing) return;
-        const { index } = find(nativeEvent);
-        // The list that came during the close counts from now on.
-        const kept = { ...taken.current, closing: null };
-        taken.current = take(kept, committed.current.asked);
-        drawIfNew();
-        committed.current.handlers.onClosed?.(index);
-      }}
+      onClosed={({ nativeEvent }) => endClose(nativeEvent)}
       onLongPress={({ nativeEvent }) => {
         const { index } = find(nativeEvent);
         const { x, y } = nativeEvent;
