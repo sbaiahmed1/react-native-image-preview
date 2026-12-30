@@ -46,6 +46,8 @@ export interface EngineExports {
     time: number
   ): void;
   ipv_open_plain(handle: number, time: number): void;
+  ipv_open_at_once(handle: number): void;
+  ipv_is_open(handle: number): number;
   ipv_set_close_target(
     handle: number,
     has: number,

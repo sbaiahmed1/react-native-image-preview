@@ -102,6 +102,10 @@ void ipv_open_from(Handle* h, float dx, float dy, float dw, float dh, float cx, 
 
 void ipv_open_plain(Handle* h, double time) { h->engine.openWithoutTrigger(time); }
 
+void ipv_open_at_once(Handle* h) { h->engine.openAtOnce(); }
+
+int32_t ipv_is_open(Handle* h) { return h->engine.isOpen() ? 1 : 0; }
+
 void ipv_set_close_target(Handle* h, int32_t has, float dx, float dy, float dw, float dh, float cx, float cy,
                           float cw, float ch, float radius) {
   if (has == 0) {

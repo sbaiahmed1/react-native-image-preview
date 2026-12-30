@@ -213,6 +213,10 @@ class Engine {
 
   void openFrom(const TriggerRect& trigger, double time);
   void openWithoutTrigger(double time);
+  // Shows the viewer without an animation, also one that has closed. Sends Opened.
+  void openAtOnce();
+  // Whether the viewer shows, from the start of an opening until Closed.
+  bool isOpen() const;
   // Where the close lands. Counts only between CloseRequested and the next frame, which starts the close. A close that got a target takes another one until it ends, because a photo that changes its shape meets the thumbnail in another place.
   void setCloseTarget(const TriggerRect* target);
   // Whether a close waits for that target.
@@ -221,7 +225,7 @@ class Engine {
   bool hasCloseTarget() const;
   // Ends a running close at once, for a viewer that nobody sees. Closed comes without another frame.
   void finishClose();
-  // GoTo and JumpTo take the index as argument, the others ignore it. GoTo leaves out the photos in between, so a far photo slides in like the next one. Every Close is followed by a Closed, also when the viewer has closed already, and two that come while it closes share one.
+  // GoTo and JumpTo take the index as argument, the others ignore it. GoTo leaves out the photos in between, so a far photo slides in like the next one. Every Close is followed by a Closed, also when the viewer has closed already or opens again in the middle, and two that come while it closes share one.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);
   void wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);

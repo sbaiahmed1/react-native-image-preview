@@ -12,6 +12,8 @@ _ipv_pointer
 _ipv_child_claimed
 _ipv_open_from
 _ipv_open_plain
+_ipv_open_at_once
+_ipv_is_open
 _ipv_set_close_target
 _ipv_finish_close
 _ipv_command

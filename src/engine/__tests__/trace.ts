@@ -20,6 +20,7 @@ const READS: CallName[] = [
   'ipv_event_size',
   'ipv_event_count',
   'ipv_event_ptr',
+  'ipv_is_open',
   'ipv_fit_info',
   'ipv_release_velocity',
   'ipv_core_frame_size',

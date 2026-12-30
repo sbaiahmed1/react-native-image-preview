@@ -106,6 +106,7 @@ void EngineState::reportIndex() {
 }
 
 void EngineState::emitClosed() {
+  open = false;
   closed = true;
   pager.jumpToTarget();
   emit(EventType::Closed, currentIndex(), closeReason, 0, 0, 0);
@@ -452,6 +453,8 @@ bool EngineState::takesItsSize() const {
 }
 
 void EngineState::resetForOpen() {
+  if (closing && !closed) emitClosed();
+  open = true;
   closing = false;
   closed = false;
   closePending = false;
@@ -509,6 +512,12 @@ void EngineState::openPlain(double time) {
   } else {
     transition.startSpring(TransitionPhase::Opening, from, to, 0, time);
   }
+  updateOutput();
+}
+
+void EngineState::openAtOnce() {
+  resetForOpen();
+  emit(EventType::Opened, currentIndex(), CloseReason::None, 0, 0, 0);
   updateOutput();
 }
 
@@ -810,6 +819,10 @@ void Engine::childClaimed(bool claimed) { state_->onChildClaimed(claimed); }
 void Engine::openFrom(const TriggerRect& trigger, double time) { state_->openFrom(trigger, time); }
 
 void Engine::openWithoutTrigger(double time) { state_->openPlain(time); }
+
+void Engine::openAtOnce() { state_->openAtOnce(); }
+
+bool Engine::isOpen() const { return state_->open; }
 
 void Engine::setCloseTarget(const TriggerRect* target) {
   EngineState& s = *state_;

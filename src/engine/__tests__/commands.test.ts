@@ -128,6 +128,15 @@ describe('commands and wheel', () => {
       expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
     });
 
+    it('says that it has not opened when it closes before that', () => {
+      const t = makeEngine();
+      expect(t.engine.isOpen()).toBe(false);
+      t.engine.command(Command.Close, 0, 0);
+      expect(t.engine.isOpen()).toBe(false);
+      t.engine.finishClose();
+      expect(t.engine.isOpen()).toBe(false);
+    });
+
     it('changes nothing as long as nothing closes', () => {
       const t = makeEngine();
       t.engine.openWithoutTrigger(0);
@@ -148,6 +157,82 @@ describe('commands and wheel', () => {
       expect(typesOf(t).at(-1)).toBe(EventType.Opened);
       expect(t.out()).toMatchObject({ backdropOpacity: 1, contentOpacity: 1 });
     });
+  });
+
+  it('is open from the start of the opening to the end of the close', () => {
+    const t = makeEngine();
+    t.engine.openFrom(THUMBNAIL, 0);
+    expect(t.engine.isOpen()).toBe(true);
+    t.settle();
+    t.engine.command(Command.Close, 0, now(t));
+    t.advance(50);
+    expect(t.engine.isOpen()).toBe(true);
+    t.settle();
+    expect(t.engine.isOpen()).toBe(false);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['for the first time', () => {}],
+    [
+      'after a close',
+      (t) => {
+        t.doubleTap([195, 422]);
+        t.engine.command(Command.Close, 0, now(t));
+        t.settle();
+      },
+    ],
+    [
+      'over an opening that runs',
+      (t) => {
+        t.engine.openFrom(THUMBNAIL, now(t));
+        t.advance(50);
+      },
+    ],
+    [
+      'in the middle of a page turn',
+      (t) => {
+        t.engine.command(Command.Next, 0, now(t));
+        t.advance(50);
+      },
+    ],
+  ])('opens at once and rests, %s', (_, start) => {
+    const t = makeEngine();
+    start(t);
+    t.drain();
+    t.events.length = 0;
+    t.engine.openAtOnce();
+    const { currentIndex, pagerPosition } = t.out();
+    expect(typesOf(t)).toEqual([EventType.Opened]);
+    expect(pagerPosition).toBe(currentIndex);
+    expect(t.page().scale).toBe(1);
+    expect(t.out()).toMatchObject({
+      needsFrame: false,
+      backdropOpacity: 1,
+      chromeVisibility: 1,
+      contentOpacity: 1,
+      transitionPhase: TransitionPhase.None,
+    });
+    t.engine.command(Command.ZoomIn, 0, now(t));
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(1.5, 3);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['at once', ({ engine }) => engine.openAtOnce()],
+    ['from a thumbnail', (t) => t.engine.openFrom(THUMBNAIL, now(t))],
+  ])('ends a close that an opening %s cuts off', (_, open) => {
+    const t = makeEngine();
+    t.engine.openAtOnce();
+    t.engine.command(Command.Close, 0, now(t));
+    t.advance(50);
+    open(t);
+    t.settle();
+    expect(typesOf(t).slice(1)).toEqual([
+      EventType.CloseRequested,
+      EventType.Closed,
+      EventType.Opened,
+    ]);
+    expect(t.engine.isOpen()).toBe(true);
   });
 
   it('zooms and pans with a wheel', () => {

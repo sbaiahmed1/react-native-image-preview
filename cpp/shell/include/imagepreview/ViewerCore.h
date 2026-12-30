@@ -54,7 +54,7 @@ struct ShellFrame {
   int32_t currentIndex;
   int32_t pageCount;
   PageBox pages[3];  // Only the first pageCount are in use, the others are empty and have the index of the first photo. A shell hides every mounted page that is not one of them, and cuts each page off at its own edges.
-  float backdropOpacity;
+  float backdropOpacity;  // The three opacities are 0 before the viewer opens and after it has closed.
   float chromeOpacity;
   float contentOpacity;
   float pagerPosition;  // For a page indicator. Between two photos it runs evenly from one index to the other, also when a slide leaves out those in between.

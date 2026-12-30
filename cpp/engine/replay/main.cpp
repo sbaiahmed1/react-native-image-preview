@@ -190,6 +190,7 @@ const std::map<std::string, bool (*)(Handle*, const Numbers&)> kCalls = {
     {"child_claimed", call<ipv_child_claimed>},
     {"open_from", call<ipv_open_from>},
     {"open_plain", call<ipv_open_plain>},
+    {"open_at_once", call<ipv_open_at_once>},
     {"set_close_target", call<ipv_set_close_target>},
     {"finish_close", call<ipv_finish_close>},
     {"command", call<ipv_command>},

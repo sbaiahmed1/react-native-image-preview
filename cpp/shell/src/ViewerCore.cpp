@@ -244,9 +244,11 @@ const ShellFrame& ViewerCore::frame() {
   frame_.currentIndex = o.currentIndex;
   frame_.pageCount = o.mountedCount;
   for (int32_t i = 0; i < o.mountedCount; i++) frame_.pages[i] = boxOf(o.pages[i]);
-  frame_.backdropOpacity = o.backdropOpacity;
-  frame_.chromeOpacity = o.chromeVisibility;
-  frame_.contentOpacity = o.contentOpacity;
+  if (engine_.isOpen()) {
+    frame_.backdropOpacity = o.backdropOpacity;
+    frame_.chromeOpacity = o.chromeVisibility;
+    frame_.contentOpacity = o.contentOpacity;
+  }
   frame_.pagerPosition = o.pagerPosition;
   frame_.scale = current.scale;
   frame_.translateX = current.translateX;

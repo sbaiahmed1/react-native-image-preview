@@ -134,6 +134,8 @@ export interface CoreOptions {
   fills?: number[];
   /** The pages React has mounted, all of them by default. */
   mounted?: number[];
+  /** Whether the viewer is open and rests, as it is by default. */
+  open?: boolean;
 }
 
 /** A viewer on a 390x844 screen, with pages that React has laid out for it. The page of photo i has the id 100 + i. */
@@ -144,6 +146,7 @@ export function makeCore({
   sizes = [],
   fills = [],
   mounted = Array.from({ length: count }, (_, i) => i),
+  open = true,
 }: CoreOptions = {}): TestCore {
   const viewer = new ViewerCore(engineModule());
   live.push(viewer.engine);
@@ -154,6 +157,8 @@ export function makeCore({
     mounted.map((i) => [100 + i, i]),
     { focus: index }
   );
+  if (open) viewer.engine.openAtOnce();
+  viewer.engine.drainEvents();
   return core;
 }
 

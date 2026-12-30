@@ -787,6 +787,32 @@ describe('shell frame', () => {
     expect(box.scaleX).toBeCloseTo(0.95, 5);
   });
 
+  it('shows nothing before it opens and after it has closed', () => {
+    const core = makeCore({ index: 1, open: false });
+    const { engine, touches } = core;
+    const fades = () => {
+      const { backdropOpacity, chromeOpacity, contentOpacity } = core.frame();
+      return [backdropOpacity, chromeOpacity, contentOpacity];
+    };
+    expect(fades()).toEqual([0, 0, 0]);
+    expect(core.box(1)).toMatchObject({ bounds: FIT, scaleX: 1 });
+    core.openFrom(thumbnail(SQUARE), 0);
+    expect(fades()).toEqual([0, 0, 1]);
+    touches.settle();
+    expect(fades()).toEqual([1, 1, 1]);
+    core.closeInto(thumbnail(SQUARE));
+    touches.advance(50);
+    expect(core.frame().contentOpacity).toBe(1);
+    touches.settle();
+    expect(core.eventsOf(EventType.Closed)).toHaveLength(1);
+    expect(fades()).toEqual([0, 0, 0]);
+    engine.openAtOnce();
+    expect(fades()).toEqual([1, 1, 1]);
+    engine.command(Command.Close, 0, secondsOf(core));
+    engine.finishClose();
+    expect(fades()).toEqual([0, 0, 0]);
+  });
+
   it('takes the fades and states from the engine', () => {
     const core = makeCore({ index: 1 });
     const { engine, touches } = core;

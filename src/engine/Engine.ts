@@ -128,6 +128,16 @@ export class Engine {
     this.x.ipv_open_plain(this.h, time);
   }
 
+  /** Shows the viewer without an animation, also one that has closed. Sends Opened. */
+  openAtOnce(): void {
+    this.x.ipv_open_at_once(this.h);
+  }
+
+  /** Whether the viewer shows, from the start of an opening until Closed. */
+  isOpen(): boolean {
+    return this.x.ipv_is_open(this.h) !== 0;
+  }
+
   setCloseTarget(target: TriggerRect | null): void {
     if (!target) {
       this.x.ipv_set_close_target(this.h, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);

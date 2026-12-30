@@ -104,6 +104,7 @@ struct EngineState {
   bool zoomedByCommand = false;
   // How many times larger the moves of the fingers have made the photo, counted from its smallest since they landed or since the last command.
   float fingerGrowth = 1;
+  bool open = false;
   bool closing = false;
   bool closed = false;
   bool closePending = false;
@@ -147,6 +148,7 @@ struct EngineState {
   void step(double time);
   void openFrom(const TriggerRect& trigger, double time);
   void openPlain(double time);
+  void openAtOnce();
   void onBack(BackPhase phase, float progress, double time);
   // Ends a back gesture and springs what it shows back to rest.
   void releaseBack(double time);
