@@ -4,6 +4,7 @@
 #import "ImagePreviewFrameClock.h"
 #import "ImagePreviewPageComponentView.h"
 #import "ImagePreviewStripComponentView.h"
+#import "ImagePreviewTouchRecognizer.h"
 #import "ImagePreviewViewerEvents.h"
 
 #import <React/RCTConversions.h>
@@ -90,9 +91,16 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   return nullptr;
 }
 
+// Whether the photos move. Under a finger they do without frames of their own.
+static bool IsMoving(const imagepreview::ShellFrame &frame)
+{
+  return frame.needsFrame != 0 || frame.claim == static_cast<int32_t>(imagepreview::Claim::Claimed);
+}
+
 @interface ImagePreviewViewerComponentView () <
     ImagePreviewFrameClockDelegate,
     ImagePreviewPresentedViewer,
+    ImagePreviewTouchTarget,
     RCTImagePreviewViewerViewViewProtocol,
     RCTMountingTransactionObserving>
 @end
@@ -105,6 +113,7 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   NSArray<ImagePreviewPageComponentView *> *_pages;
   __weak ImagePreviewPresenterController *_presenter;
   ImagePreviewFrameClock *_clock;
+  ImagePreviewTouchRecognizer *_touches;
   std::unique_ptr<ViewerSession> _session;
   BOOL _isInBackground;
   // Whether UIKit gives the screen another size, which is the only time its animation moves the photos.
@@ -126,6 +135,8 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
     [self addSubview:_backdrop];
     _clock = [ImagePreviewFrameClock new];
     _clock.delegate = self;
+    _touches = [[ImagePreviewTouchRecognizer alloc] initWithTouchTarget:self];
+    [self addGestureRecognizer:_touches];
     [self observeApp];
   }
   return self;
@@ -257,11 +268,11 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   }
   [self takeEvents];
   const auto frame = _session->core.frame();
-  BOOL wasMoving = _session->frame.needsFrame != 0;
+  BOOL wasMoving = IsMoving(_session->frame);
   BOOL isNew = !_session->hasFrame || !imagepreview::isSameFrameEvent(frame, _session->frame);
   _session->frame = frame;
   _session->hasFrame = true;
-  _session->owesFrameEvent = frame.needsFrame == 0 && (isNew || wasMoving || _session->owesFrameEvent);
+  _session->owesFrameEvent = !IsMoving(frame) && (isNew || wasMoving || _session->owesFrameEvent);
   [self updateClock];
 
   // One transaction, so what the presenter and a worklet do for an event shows in the same frame.
@@ -300,6 +311,9 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   _backdrop.frame = bounds;
   _backdrop.alpha = frame.backdropOpacity;
   _strip.alpha = frame.contentOpacity;
+  // A finger that lands while the viewer goes away presses nothing in a page.
+  _strip.userInteractionEnabled = !_session->core.engine().closePending() &&
+      frame.transitionPhase != static_cast<int32_t>(imagepreview::TransitionPhase::Closing);
   [_chrome setVisibility:frame.chromeOpacity];
   for (NSUInteger i = 0; i < _pages.count; i++) {
     ImagePreviewPageComponentView *page = _pages[i];
@@ -388,6 +402,26 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   }
 }
 
+#pragma mark - ImagePreviewTouchTarget
+
+- (BOOL)isContent:(UIView *)view
+{
+  return [view isDescendantOfView:self] && !(_chrome != nil && [view isDescendantOfView:_chrome]);
+}
+
+- (imagepreview::Claim)feedPhase:(imagepreview::PointerPhase)phase
+                         samples:(const std::vector<imagepreview::PointerSample> &)samples
+{
+  auto &engine = _session->core.engine();
+  engine.pointer(phase, samples.data(), static_cast<int32_t>(samples.size()));
+  return engine.output().claim;
+}
+
+- (void)touchesDidChange
+{
+  [self render];
+}
+
 #pragma mark - UIView
 
 - (void)layoutSubviews
@@ -436,6 +470,7 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
 - (void)appDidEnterBackground
 {
   _isInBackground = YES;
+  [_touches cancel];
   // Nobody sees the rest of a close, and JS waits for its end.
   _session->core.engine().finishClose();
   [self render];
@@ -506,6 +541,8 @@ static const imagepreview::PageBox *BoxOfPage(const imagepreview::ShellFrame &fr
   if (_session->isMounting) {
     return;
   }
+  // The screen turns under the fingers, and the photo has to rest for the animation.
+  [_touches cancel];
   // From here on, because new bounds can bring new insets, and those draw on the spot.
   _isTurning = YES;
   [self fillPresenter];
