@@ -2,7 +2,6 @@ package com.sbaiahmed1.imagepreview.viewer
 
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.uimanager.ThemedReactContext
-import com.facebook.react.uimanager.ViewManagerDelegate
 import com.facebook.react.viewmanagers.ImagePreviewPageViewManagerDelegate
 import com.facebook.react.viewmanagers.ImagePreviewPageViewManagerInterface
 import com.sbaiahmed1.imagepreview.ImagePreviewViewManager
@@ -11,9 +10,7 @@ import com.sbaiahmed1.imagepreview.ImagePreviewViewManager
 internal class PageViewManager :
     ImagePreviewViewManager<PageView>(), ImagePreviewPageViewManagerInterface<PageView> {
 
-  private val delegate = ImagePreviewPageViewManagerDelegate(this)
-
-  override fun getDelegate(): ViewManagerDelegate<PageView> = delegate
+  override val ownDelegate = ImagePreviewPageViewManagerDelegate(this)
 
   override fun getName(): String = NAME
 

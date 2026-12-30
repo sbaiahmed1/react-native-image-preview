@@ -2,7 +2,6 @@ package com.sbaiahmed1.imagepreview.trigger
 
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.uimanager.ThemedReactContext
-import com.facebook.react.uimanager.ViewManagerDelegate
 import com.facebook.react.viewmanagers.ImagePreviewTriggerViewManagerDelegate
 import com.facebook.react.viewmanagers.ImagePreviewTriggerViewManagerInterface
 import com.sbaiahmed1.imagepreview.ImagePreviewViewManager
@@ -11,9 +10,7 @@ import com.sbaiahmed1.imagepreview.ImagePreviewViewManager
 internal class TriggerViewManager :
     ImagePreviewViewManager<TriggerView>(), ImagePreviewTriggerViewManagerInterface<TriggerView> {
 
-  private val delegate = ImagePreviewTriggerViewManagerDelegate(this)
-
-  override fun getDelegate(): ViewManagerDelegate<TriggerView> = delegate
+  override val ownDelegate = ImagePreviewTriggerViewManagerDelegate(this)
 
   override fun getName(): String = NAME
 

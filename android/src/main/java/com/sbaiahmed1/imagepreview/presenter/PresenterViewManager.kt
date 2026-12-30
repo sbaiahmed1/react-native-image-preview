@@ -2,7 +2,6 @@ package com.sbaiahmed1.imagepreview.presenter
 
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.uimanager.ThemedReactContext
-import com.facebook.react.uimanager.ViewManagerDelegate
 import com.facebook.react.viewmanagers.ImagePreviewPresenterViewManagerDelegate
 import com.facebook.react.viewmanagers.ImagePreviewPresenterViewManagerInterface
 import com.sbaiahmed1.imagepreview.ImagePreviewViewManager
@@ -12,9 +11,7 @@ internal class PresenterViewManager :
     ImagePreviewViewManager<PresenterView>(),
     ImagePreviewPresenterViewManagerInterface<PresenterView> {
 
-  private val delegate = ImagePreviewPresenterViewManagerDelegate(this)
-
-  override fun getDelegate(): ViewManagerDelegate<PresenterView> = delegate
+  override val ownDelegate = ImagePreviewPresenterViewManagerDelegate(this)
 
   override fun getName(): String = NAME
 
