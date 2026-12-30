@@ -100,6 +100,10 @@ struct EngineState {
   // Whether a pinch or a close drag passed the point where a release closes the viewer, and has not come back from it.
   bool pastClosePoint = false;
   bool zoomCaught = false;
+  // Whether the last zoom is a command's. Fingers take it over once they make the photo larger.
+  bool zoomedByCommand = false;
+  // How many times larger the moves of the fingers have made the photo, counted from its smallest since they landed or since the last command.
+  float fingerGrowth = 1;
   bool closing = false;
   bool closed = false;
   bool closePending = false;
@@ -216,6 +220,8 @@ struct EngineState {
   bool pushesStrip(float velocityX, Vec2 point) const;
   void doubleTap(double time);
   void moveOneFingerZoom(double time);
+  // Called when fingers or a trackpad have zoomed the photo from a scale.
+  void fingersZoomed(float from);
   void requestClose(CloseReason reason, Vec2 velocity);
   void startDismiss(int32_t id);
   void moveDismiss();

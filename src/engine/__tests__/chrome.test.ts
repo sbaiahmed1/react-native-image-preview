@@ -1,4 +1,14 @@
-import { makeEngine, type Point, type TestEngine } from './harness';
+import {
+  ALL,
+  makeCore,
+  makeEngine,
+  play,
+  secondsOf,
+  SQUARE,
+  thumbnail,
+  type Point,
+  type TestEngine,
+} from './harness';
 import { Claim, Command, EventType } from '../types';
 
 describe('chrome', () => {
@@ -339,6 +349,320 @@ describe('the chrome under two fingers', () => {
     ]);
     expect(t.out().claim).toBe(Claim.Claimed);
     t.advance(600);
+    expect(chrome(t)).toBe(1);
+  });
+});
+
+describe('the chrome when a command zooms', () => {
+  const C: Point = [195, 422];
+
+  const chrome = (t: TestEngine) => t.out().chromeVisibility;
+
+  const command = (t: TestEngine, name: Command) =>
+    t.engine.command(name, 0, t.now / 1000);
+
+  /** Runs every frame until nothing moves, and returns the least the chrome showed. */
+  const least = (t: TestEngine): number => {
+    let min = chrome(t);
+    while (t.frame()) {
+      min = Math.min(min, chrome(t));
+      t.now += 8;
+    }
+    return Math.min(min, chrome(t));
+  };
+
+  const zoomedByCommand = (options?: Parameters<typeof makeEngine>[0]) => {
+    const t = makeEngine(options);
+    command(t, Command.ZoomIn);
+    expect(least(t)).toBe(1);
+    expect(t.page().scale).toBeCloseTo(1.5, 3);
+    return t;
+  };
+
+  const tap = (t: TestEngine) => {
+    t.tap(C);
+    t.advance(500);
+  };
+
+  const moveWithTwoFingers = (t: TestEngine) => {
+    t.pinch(C, 200, 200, 100, { release: false });
+    for (let y = 1; y <= 40; y++) {
+      t.now += 8;
+      t.move([
+        [1, [95, 422 + y]],
+        [2, [295, 422 + y]],
+      ]);
+    }
+    t.release();
+  };
+
+  const shrinkOnTrackpad = (t: TestEngine) => {
+    for (let i = 0; i < 6; i++) {
+      t.engine.wheel(0, 3, 195, 422, true, t.now / 1000);
+      t.advance(16);
+    }
+  };
+
+  it.each<[string, (t: TestEngine) => void, (t: TestEngine) => void]>([
+    [
+      'two fingers catch it and make it smaller',
+      (t) => command(t, Command.ZoomOut),
+      (t) => t.pinch(C, 300, 270, 200),
+    ],
+    [
+      'a trackpad makes it smaller on the way',
+      (t) => command(t, Command.ZoomOut),
+      shrinkOnTrackpad,
+    ],
+    [
+      'a tap stops it and two fingers move it later',
+      (t) => command(t, Command.ZoomOut),
+      (t) => {
+        t.tap(C);
+        t.advance(2000);
+        expect(t.page().scale).toBeGreaterThan(1.6);
+        moveWithTwoFingers(t);
+      },
+    ],
+    [
+      'a command turns it around on its way to fit and two fingers make it smaller',
+      (t) => t.doubleTap(C),
+      (t) => {
+        command(t, Command.ZoomIn);
+        t.pinch(C, 300, 270, 200);
+      },
+    ],
+  ])('stays up when the photo gets smaller and %s', (_, start, then) => {
+    const t = zoomedByCommand();
+    command(t, Command.ZoomIn);
+    t.settle();
+    start(t);
+    t.advance(40);
+    expect(t.page().scale).toBeGreaterThan(1.6);
+    then(t);
+    expect(chrome(t)).toBe(1);
+    expect(least(t)).toBe(1);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['two fingers', (t) => t.pinch(C, 300, 290, 200)],
+    ['a trackpad', shrinkOnTrackpad],
+  ])(
+    'stays up when the size of the photo makes it larger and then %s make it smaller',
+    (_, shrink) => {
+      const core = makeCore({ sizes: [[0, 0]] });
+      core.openFrom(thumbnail(SQUARE), 0);
+      play(core);
+      core.engine.command(Command.ZoomIn, 0, secondsOf(core));
+      play(core);
+      core.sync(5, ALL, { sizes: { 0: [4000, 3000] } });
+      play(core);
+      expect(core.touches.page().scale).toBeCloseTo(2, 1);
+      shrink(core.touches);
+      const seen = play(core).map(({ chromeOpacity }) => chromeOpacity);
+      expect(Math.min(...seen)).toBe(1);
+    }
+  );
+
+  it.each<[string, (t: TestEngine) => void, number]>([
+    ['zooms in again', (t) => command(t, Command.ZoomIn), 2.25],
+    ['zooms out', (t) => command(t, Command.ZoomOut), 1],
+    ['goes back to fit', (t) => command(t, Command.ResetZoom), 1],
+    ['goes back to fit with a double tap', (t) => t.doubleTap(C), 1],
+    [
+      'moves under a finger',
+      (t) => t.drag([195, 422], [150, 400], 200, { holdMs: 100 }),
+      1.5,
+    ],
+    ['goes back to fit under two fingers', (t) => t.pinch(C, 300, 200, 300), 1],
+    [
+      'goes back to fit under two quick fingers',
+      (t) => t.pinch(C, 300, 200, 80),
+      1,
+    ],
+    [
+      'gets smaller under two fingers, but not down to fit',
+      (t) => t.pinch(C, 300, 250, 300),
+      1.25,
+    ],
+    ['moves under two fingers', moveWithTwoFingers, 1.5],
+    [
+      'gets smaller on a trackpad with one event the other way',
+      (t) => {
+        for (const deltaY of [5, 5, -0.05, 5, 5]) {
+          t.engine.wheel(0, deltaY, 195, 422, true, t.now / 1000);
+          t.advance(16);
+        }
+      },
+      1.5 * Math.exp(-0.2),
+    ],
+    [
+      'gets smaller on a trackpad',
+      (t) => t.engine.wheel(0, 20, 195, 422, true, t.now / 1000),
+      1.5 * Math.exp(-0.2),
+    ],
+  ])('stays up in every frame when the photo then %s', (_, act, scale) => {
+    const t = zoomedByCommand();
+    act(t);
+    expect(least(t)).toBe(1);
+    expect(t.page().scale).toBeCloseTo(scale, 2);
+  });
+
+  const pinch = (t: TestEngine) => t.pinch(C, 100, 150, 300);
+
+  const trackpad = (t: TestEngine) =>
+    t.engine.wheel(0, -20, 195, 422, true, t.now / 1000);
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['two fingers', pinch],
+    ['a trackpad', trackpad],
+  ])('hides after a further zoom with %s, until fit', (_, zoom) => {
+    const t = zoomedByCommand();
+    zoom(t);
+    t.settle();
+    expect(t.page().scale).toBeGreaterThan(1.6);
+    expect(chrome(t)).toBe(0);
+    command(t, Command.ZoomIn);
+    t.settle();
+    expect(chrome(t)).toBe(0);
+    command(t, Command.ResetZoom);
+    t.settle();
+    expect(chrome(t)).toBe(1);
+  });
+
+  it.each<[string, (t: TestEngine) => void]>([
+    ['two fingers', pinch],
+    [
+      'one finger',
+      (t) => {
+        t.tap(C);
+        t.advance(60);
+        t.drag(C, [195, 472], 300, { holdMs: 50 });
+      },
+    ],
+    ['a double tap', (t) => t.doubleTap(C)],
+    ['a trackpad', trackpad],
+  ])('hides at the next zoom from fit with %s', (_, zoom) => {
+    const t = zoomedByCommand();
+    command(t, Command.ResetZoom);
+    t.settle();
+    zoom(t);
+    t.settle();
+    expect(t.page().scale).toBeGreaterThan(1.1);
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('starts over with every command, whatever a trackpad did before', () => {
+    const t = makeEngine();
+    trackpad(t);
+    t.settle();
+    expect(chrome(t)).toBe(0);
+    command(t, Command.ResetZoom);
+    t.settle();
+    command(t, Command.ZoomIn);
+    t.settle();
+    shrinkOnTrackpad(t);
+    expect(least(t)).toBe(1);
+  });
+
+  it('starts over each time two fingers land, so that their trembling does not add up', () => {
+    const t = zoomedByCommand();
+    for (let i = 0; i < 3; i++) {
+      t.pinch(C, 300, 304, 100);
+      expect(least(t)).toBe(1);
+    }
+    expect(t.page().scale).toBeGreaterThan(1.5 * 1.03);
+  });
+
+  it('hides once two fingers have made the photo 3 percent larger', () => {
+    const t = zoomedByCommand();
+    t.pinch(C, 300, 309, 100);
+    t.settle();
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('hides when two fingers make the photo smaller and then larger again', () => {
+    const t = zoomedByCommand();
+    t.pinch(C, 300, 250, 200, { release: false });
+    expect(chrome(t)).toBe(1);
+    for (let d = 250; d <= 280; d += 2) {
+      t.now += 8;
+      t.move([
+        [1, [195 - d / 2, 422]],
+        [2, [195 + d / 2, 422]],
+      ]);
+    }
+    t.release();
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(1.4, 1);
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('stays up when a trackpad cannot make the photo any larger', () => {
+    const t = zoomedByCommand();
+    for (let i = 0; i < 8; i++) {
+      command(t, Command.ZoomIn);
+      t.settle();
+    }
+    const { scale } = t.page();
+    trackpad(t);
+    expect(least(t)).toBe(1);
+    expect(t.page().scale).toBe(scale);
+  });
+
+  it('stays hidden when fingers have zoomed before the command', () => {
+    const t = makeEngine();
+    t.doubleTap(C);
+    t.settle();
+    command(t, Command.ZoomIn);
+    expect(least(t)).toBe(0);
+    command(t, Command.ZoomOut);
+    t.settle();
+    expect(t.page().scale).toBeGreaterThan(1.1);
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('follows a tap, also after the photo is back at fit', () => {
+    const t = zoomedByCommand();
+    tap(t);
+    expect(chrome(t)).toBe(0);
+    tap(t);
+    expect(chrome(t)).toBe(1);
+    tap(t);
+    command(t, Command.ResetZoom);
+    t.settle();
+    expect(chrome(t)).toBe(0);
+  });
+
+  it('stays up when a finger catches the photo on its way back', () => {
+    const t = zoomedByCommand();
+    command(t, Command.ResetZoom);
+    t.advance(60);
+    t.down(1, C);
+    const { scale } = t.page();
+    expect(scale).toBeGreaterThan(1.05);
+    t.advance(200);
+    expect(t.page().scale).toBe(scale);
+    expect(chrome(t)).toBe(1);
+    t.move([[1, [160, 422]]]);
+    t.release();
+    expect(least(t)).toBe(1);
+  });
+
+  it('stays up when the size of the photo arrives, and the photo stays zoomed', () => {
+    const t = zoomedByCommand({ items: [[0, 0]] });
+    t.engine.setItemSize(0, 4000, 3000);
+    expect(least(t)).toBe(1);
+    expect(t.page().scale).toBeCloseTo(1.5, 2);
+  });
+
+  it('comes back at once when the option for the tap goes off', () => {
+    const t = zoomedByCommand();
+    for (let i = 0; i < 3; i++) tap(t);
+    expect(chrome(t)).toBe(0);
+    t.engine.setConfig({ tapTogglesChrome: 0 });
+    t.settle();
+    expect(t.page().scale).toBeCloseTo(1.5, 3);
     expect(chrome(t)).toBe(1);
   });
 });

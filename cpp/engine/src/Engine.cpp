@@ -186,6 +186,8 @@ void EngineState::onCommand(Command command, int32_t argument, double time) {
         const float base = zoom.targetScale();
         const float target = command == Command::ZoomIn ? base * kZoomStep : base / kZoomStep;
         zoom.animateTo(std::clamp(target, 1.0f, std::max(1.0f, zoom.maxScale())), center, lastTime);
+        zoomedByCommand = true;
+        fingerGrowth = 1;
       }
       break;
     case Command::ResetZoom:
@@ -212,7 +214,9 @@ void EngineState::onWheel(float deltaX, float deltaY, float x, float y, bool pin
   // The wheel has no release that would bring the photo back, so it waits for a running spring. A pinch takes over within bounds.
   if (zoom.springing() && (!pinch || zoom.outOfBounds())) return;
   if (pinch) {
-    zoom.zoomAround(static_cast<float>(zoom.scale() * std::exp(-deltaY * config.wheelZoomRate)), Vec2{x, y});
+    const float from = zoom.scale();
+    zoom.zoomAround(static_cast<float>(from * std::exp(-deltaY * config.wheelZoomRate)), Vec2{x, y});
+    fingersZoomed(from);
   } else if (!zoom.atFit()) {
     zoom.scrollBy(Vec2{-deltaX, -deltaY});
   }
@@ -524,7 +528,7 @@ void EngineState::syncChrome(double time) {
   const bool zoomed = zoom.page() == currentIndex() && zoom.scale() > kZoomedScale && !takesItsSize();
   const bool pinched = pinching && zoom.closeProgress() > kPinchedProgress;
   // Two fingers only ever hide the chrome. Whether it comes back is decided when one lifts.
-  if (zoomed || !pinching) chrome.setZoomed(zoomed, time);
+  if (zoomed || !pinching) chrome.setZoomed(zoomed, !zoomedByCommand, time);
   if (pinched || !pinching) chrome.setPinched(pinched, time);
 }
 

@@ -11,6 +11,7 @@ void Chrome::reset() {
   userHidden_ = false;
   zoomHidden_ = false;
   zoomed_ = false;
+  fingersZoomed_ = false;
   pinched_ = false;
   value_ = 1;
   from_ = 1;
@@ -31,14 +32,16 @@ void Chrome::toggle(double time) {
 void Chrome::forgetTap(double time) {
   if (!userHidden_) return;
   userHidden_ = false;
-  zoomHidden_ = zoomed_;
+  zoomHidden_ = fingersZoomed_;
   retarget(time);
 }
 
-void Chrome::setZoomed(bool zoomed, double time) {
-  if (zoomed == zoomed_) return;
+void Chrome::setZoomed(bool zoomed, bool byFingers, double time) {
+  const bool hides = zoomed && byFingers && !fingersZoomed_;
+  if (zoomed == zoomed_ && !hides) return;
   zoomed_ = zoomed;
-  zoomHidden_ = zoomed;
+  fingersZoomed_ = hides;
+  zoomHidden_ = hides;
   retarget(time);
 }
 

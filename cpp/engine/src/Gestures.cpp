@@ -18,6 +18,8 @@ constexpr float kOneFingerBase = 1000;
 // How far a scale and a close drag have to come back from the close point to count as back. Fingers that tremble move them by less.
 constexpr double kPinchBack = 0.02;
 constexpr double kDragBack = 4;
+// Fingers zoom the photo from this growth on. A smaller one counts as moving it.
+constexpr float kLarger = 1.02f;
 
 }  // namespace
 
@@ -256,13 +258,16 @@ void EngineState::startPinch() {
   pastClosePoint = zoom.rawScale() < config.pinchCloseScale;
   zoomCaught = false;
   gesture = Gesture::Pinching;
+  fingerGrowth = 1;
   movePinch(touchTime);
 }
 
 void EngineState::movePinch(double time) {
   const Vec2 pa = toPhoto(pointers.position(pointers.idAt(0)));
   const Vec2 pb = toPhoto(pointers.position(pointers.idAt(1)));
+  const float from = zoom.scale();
   const bool passesLimit = zoom.pinchTo(midpoint(pa, pb), distance(pa, pb), time);
+  fingersZoomed(from);
   const double scale = zoom.rawScale();
   if (passesLimit) emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(scale), 0, 0);
   if (config.pinchToCloseEnabled) {
@@ -279,14 +284,22 @@ void EngineState::followFingers() {
 void EngineState::moveOneFingerZoom(double time) {
   const float dy = pointers.position(driverId).y - anchor.y;
   const float apart = static_cast<float>(kOneFingerBase * std::exp(dy * config.oneFingerZoomRate));
+  const float from = zoom.scale();
   if (zoom.pinchTo(taps.downPoint, apart, time)) {
     emit(EventType::ZoomLimit, currentIndex(), CloseReason::None, static_cast<float>(zoom.rawScale()), 0, 0);
   }
+  fingersZoomed(from);
+}
+
+void EngineState::fingersZoomed(float from) {
+  fingerGrowth = std::max(1.0f, fingerGrowth * zoom.scale() / from);
+  if (fingerGrowth > kLarger) zoomedByCommand = false;
 }
 
 void EngineState::doubleTap(double time) {
   if (!canZoom()) return;
   const float target = zoom.atFit() || takesItsSize() ? fitFor(currentIndex()).doubleTapScale : 1;
+  if (target > 1) zoomedByCommand = false;
   zoom.animateTo(target, taps.downPoint, time);
 }
 
