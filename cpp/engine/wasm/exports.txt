@@ -13,6 +13,7 @@ _ipv_child_claimed
 _ipv_open_from
 _ipv_open_plain
 _ipv_set_close_target
+_ipv_finish_close
 _ipv_command
 _ipv_back
 _ipv_wheel

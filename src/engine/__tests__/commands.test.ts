@@ -1,8 +1,14 @@
-import { makeEngine, THUMBNAIL } from './harness';
-import { Command, EventType, CloseReason } from '../types';
+import { makeEngine, THUMBNAIL, type TestEngine } from './harness';
+import { Command, EventType, CloseReason, TransitionPhase } from '../types';
 
 describe('commands and wheel', () => {
-  const now = (t: ReturnType<typeof makeEngine>) => t.now / 1000;
+  const now = (t: TestEngine) => t.now / 1000;
+
+  /** The type of every event so far. */
+  const typesOf = (t: TestEngine) => {
+    t.drain();
+    return t.events.map(({ type }) => type);
+  };
 
   it('pages by command and jumps without animation', () => {
     const t = makeEngine();
@@ -65,6 +71,83 @@ describe('commands and wheel', () => {
       CloseReason.Command
     );
     expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+  });
+
+  it('ends two closes at once in one Closed, and a later one in another', () => {
+    const t = makeEngine();
+    const close = () => t.engine.command(Command.Close, 0, now(t));
+    close();
+    close();
+    t.settle();
+    expect(typesOf(t)).toEqual([EventType.CloseRequested, EventType.Closed]);
+    t.now += 1000;
+    close();
+    expect(typesOf(t).slice(2)).toEqual([EventType.Closed]);
+    expect(t.out().needsFrame).toBe(false);
+  });
+
+  describe('when nobody sees the viewer', () => {
+    it.each<[string, (t: TestEngine) => void]>([
+      ['at rest', () => {}],
+      ['without photos', ({ engine }) => engine.setItems(0, 0)],
+      ['while it opens', ({ engine }) => engine.openFrom(THUMBNAIL, 0)],
+      ['in a page turn', ({ engine }) => engine.command(Command.Next, 0, 0)],
+      [
+        'after a swipe that throws the photo out',
+        (t) => {
+          t.drag([195, 300], [195, 540], 100);
+          t.advance(20);
+        },
+      ],
+      [
+        'on the way to a thumbnail',
+        (t) => {
+          t.engine.command(Command.Close, 0, 0);
+          t.engine.setCloseTarget(THUMBNAIL);
+          t.advance(50);
+        },
+      ],
+    ])('ends a close without another frame, %s', (_, start) => {
+      const t = makeEngine();
+      start(t);
+      t.engine.command(Command.Close, 0, now(t));
+      t.engine.finishClose();
+      expect(typesOf(t).slice(-2)).toEqual([
+        EventType.CloseRequested,
+        EventType.Closed,
+      ]);
+      const { pagerPosition, currentIndex } = t.out();
+      expect(pagerPosition).toBe(currentIndex);
+      expect(t.out()).toMatchObject({
+        needsFrame: false,
+        transitionPhase: TransitionPhase.Closing,
+        transitionProgress: 1,
+      });
+      t.engine.finishClose();
+      t.advance(1000);
+      expect(t.eventsOf(EventType.Closed)).toHaveLength(1);
+    });
+
+    it('changes nothing as long as nothing closes', () => {
+      const t = makeEngine();
+      t.engine.openWithoutTrigger(0);
+      t.advance(50);
+      const before = t.out();
+      t.engine.finishClose();
+      expect(t.out()).toEqual(before);
+      t.settle();
+      expect(typesOf(t)).toEqual([EventType.Opened]);
+    });
+
+    it('opens again after that', () => {
+      const t = makeEngine();
+      t.engine.command(Command.Close, 0, 0);
+      t.engine.finishClose();
+      t.engine.openWithoutTrigger(now(t));
+      t.settle();
+      expect(typesOf(t).at(-1)).toBe(EventType.Opened);
+      expect(t.out()).toMatchObject({ backdropOpacity: 1, contentOpacity: 1 });
+    });
   });
 
   it('zooms and pans with a wheel', () => {

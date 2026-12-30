@@ -824,6 +824,14 @@ bool Engine::closePending() const { return state_->closePending; }
 
 bool Engine::hasCloseTarget() const { return state_->hasCloseTarget; }
 
+void Engine::finishClose() {
+  EngineState& s = *state_;
+  if (!s.closing || s.closed) return;
+  if (s.closePending) s.startClose(s.lastTime);
+  s.finishClose();
+  s.updateOutput();
+}
+
 void Engine::command(Command command, int32_t argument, double time) {
   state_->onCommand(command, argument, time);
 }

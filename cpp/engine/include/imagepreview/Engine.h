@@ -219,7 +219,9 @@ class Engine {
   bool closePending() const;
   // Whether the last close got one.
   bool hasCloseTarget() const;
-  // GoTo and JumpTo take the index as argument, the others ignore it. GoTo leaves out the photos in between, so a far photo slides in like the next one. Close always closes.
+  // Ends a running close at once, for a viewer that nobody sees. Closed comes without another frame.
+  void finishClose();
+  // GoTo and JumpTo take the index as argument, the others ignore it. GoTo leaves out the photos in between, so a far photo slides in like the next one. Every Close is followed by a Closed, also when the viewer has closed already, and two that come while it closes share one.
   void command(Command command, int32_t argument, double time);
   void back(BackPhase phase, float progress, double time);
   void wheel(float deltaX, float deltaY, float x, float y, bool pinch, double time);

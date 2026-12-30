@@ -384,6 +384,8 @@ void EngineState::endPinch(double time) {
 }
 
 void EngineState::requestClose(CloseReason reason, Vec2 velocity) {
+  // Whoever asks for a close waits until it has ended, also when that was before.
+  if (closed) emitClosed();
   if (closing) return;
   closing = true;
   closePending = true;

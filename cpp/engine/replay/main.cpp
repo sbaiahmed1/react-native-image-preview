@@ -191,6 +191,7 @@ const std::map<std::string, bool (*)(Handle*, const Numbers&)> kCalls = {
     {"open_from", call<ipv_open_from>},
     {"open_plain", call<ipv_open_plain>},
     {"set_close_target", call<ipv_set_close_target>},
+    {"finish_close", call<ipv_finish_close>},
     {"command", call<ipv_command>},
     {"back", call<ipv_back>},
     {"wheel", call<ipv_wheel>},

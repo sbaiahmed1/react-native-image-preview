@@ -149,6 +149,11 @@ export class Engine {
     );
   }
 
+  /** Ends a running close at once, for a viewer that nobody sees. Closed comes without another frame. */
+  finishClose(): void {
+    this.x.ipv_finish_close(this.h);
+  }
+
   command(command: Command, argument: number, time: number): void {
     this.x.ipv_command(this.h, command, argument, time);
   }

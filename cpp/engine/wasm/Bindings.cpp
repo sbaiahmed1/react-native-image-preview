@@ -112,6 +112,8 @@ void ipv_set_close_target(Handle* h, int32_t has, float dx, float dy, float dw, 
   h->engine.setCloseTarget(&target);
 }
 
+void ipv_finish_close(Handle* h) { h->engine.finishClose(); }
+
 void ipv_command(Handle* h, int32_t command, int32_t argument, double time) {
   h->engine.command(static_cast<Command>(std::clamp(command, 0, 7)), argument, time);
 }

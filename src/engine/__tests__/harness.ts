@@ -445,7 +445,8 @@ export class TestEngine {
     this.drain();
   }
 
-  private drain(): void {
+  /** Collects the events that came since the last one. */
+  drain(): void {
     this.events.push(...this.engine.drainEvents());
   }
 }

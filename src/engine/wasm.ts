@@ -59,6 +59,7 @@ export interface EngineExports {
     ch: number,
     radius: number
   ): void;
+  ipv_finish_close(handle: number): void;
   ipv_command(
     handle: number,
     command: number,
