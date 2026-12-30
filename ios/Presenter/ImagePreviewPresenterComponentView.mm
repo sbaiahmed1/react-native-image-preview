@@ -15,6 +15,8 @@ using namespace facebook::react;
 @implementation ImagePreviewPresenterComponentView {
   ImagePreviewPresenterController *_controller;
   ImagePreviewPresenterViewShadowNode::ConcreteState::Shared _state;
+  // As last sent. The state only gets it with a later commit.
+  facebook::react::Size _sentSize;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider
@@ -61,9 +63,15 @@ using namespace facebook::react;
   auto contentSize = RCTSizeFromCGSize(size);
   // A copy, because the update can replace the state of this view.
   auto state = _state;
-  if (state == nullptr || size.width <= 0 || size.height <= 0 || state->getData().size == contentSize) {
+  if (state == nullptr || size.width <= 0 || size.height <= 0) {
     return;
   }
+  // A size that is only on its way comes too late for content that is about to show.
+  BOOL canWait = updateMode == EventQueue::UpdateMode::Asynchronous;
+  if (_sentSize == contentSize && (canWait || state->getData().size == contentSize)) {
+    return;
+  }
+  _sentSize = contentSize;
   state->updateState(ImagePreviewPresenterViewState{contentSize}, updateMode);
 }
 
