@@ -364,6 +364,8 @@ export function Viewer({
         committed.current.handlers.onCloseRequest?.({ index, reason });
       }}
       onClosed={({ nativeEvent }) => {
+        // Native answers every close, also one from before the app heard that the viewer has closed.
+        if (!taken.current.closing) return;
         const { index } = find(nativeEvent);
         // The list that came during the close counts from now on.
         const kept = { ...taken.current, closing: null };

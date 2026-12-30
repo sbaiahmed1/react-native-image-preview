@@ -431,6 +431,20 @@ it('closes at no photo when the app has deleted the only one', async () => {
   expect(onClosed).toHaveBeenCalledWith(-1);
 });
 
+it('tells the app once for each close, also when native answers one that came too late', async () => {
+  const handle = createRef<ViewerHandle>();
+  const onClosed = jest.fn();
+  await render(viewerOf('abc', { ref: handle, onClosed }));
+  const closed = { index: 0, revision: 1 };
+  await act(() => handle.current!.close());
+  await send('closed', closed);
+  await send('closed', closed);
+  expect(onClosed).toHaveBeenCalledTimes(1);
+  await act(() => handle.current!.close());
+  await send('closed', closed);
+  expect(onClosed).toHaveBeenCalledTimes(2);
+});
+
 it('drops a jump that has not been drawn when it closes', async () => {
   const handle = createRef<ViewerHandle>();
   await render(viewerOf('abc', { ref: handle }));
