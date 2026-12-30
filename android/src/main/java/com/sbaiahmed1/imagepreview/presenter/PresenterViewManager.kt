@@ -20,6 +20,8 @@ internal class PresenterViewManager :
 
   override fun setVisible(view: PresenterView, value: Boolean) = Unit
 
+  override fun setRequest(view: PresenterView, value: Int) = Unit
+
   companion object {
     const val NAME = "ImagePreviewPresenterView"
   }
