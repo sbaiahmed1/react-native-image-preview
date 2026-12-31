@@ -5,6 +5,22 @@
 
 using namespace facebook::react;
 
+static void EndNewFrameAnimations(UIView *view)
+{
+  for (UIView *child in view.subviews) {
+    CALayer *layer = child.layer;
+    for (NSString *key in layer.animationKeys) {
+      BOOL isFrame = [key hasPrefix:@"position"] || [key hasPrefix:@"bounds"];
+      CAAnimation *animation = [layer animationForKey:key];
+      // One that has been on the screen has a begin time, and one that repeats is no part of a turn. Both go on.
+      if (isFrame && animation.beginTime == 0 && animation.repeatCount == 0) {
+        [layer removeAnimationForKey:key];
+      }
+    }
+    EndNewFrameAnimations(child);
+  }
+}
+
 @implementation ImagePreviewPageComponentView {
   // Has the content of React, whose own views are never transformed.
   UIView *_container;
@@ -21,6 +37,7 @@ using namespace facebook::react;
     _props = ImagePreviewPageViewShadowNode::defaultSharedProps();
     // A layout from before a turn of the screen must not cover the next page.
     self.clipsToBounds = YES;
+    self.hidden = YES;
     _container = [UIView new];
     _container.layer.anchorPoint = CGPointZero;
     [self addSubview:_container];
@@ -81,18 +98,35 @@ using namespace facebook::react;
 - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
            oldLayoutMetrics:(const LayoutMetrics &)oldLayoutMetrics
 {
-  // React lays the pages out side by side, and the strip has moved them since.
+  // The viewer says where a page is and whether it shows. React can have laid it out for another size of the screen.
   LayoutMetrics metrics = layoutMetrics;
-  metrics.frame.origin = RCTPointFromCGPoint(self.frame.origin);
+  metrics.frame = RCTRectFromCGRect(self.frame);
+  BOOL isHidden = self.hidden;
   [super updateLayoutMetrics:metrics oldLayoutMetrics:oldLayoutMetrics];
+  self.hidden = isHidden;
+}
+
+- (void)stopMoving
+{
+  [self.layer removeAllAnimations];
+  [_container.layer removeAllAnimations];
+}
+
+- (void)settleContent
+{
+  [UIView performWithoutAnimation:^{
+    [self->_container layoutIfNeeded];
+  }];
+  EndNewFrameAnimations(_container);
 }
 
 - (void)prepareForRecycle
 {
   [super prepareForRecycle];
   self.frame = CGRectZero;
-  self.hidden = NO;
+  self.hidden = YES;
   [self applyBox:{.scaleX = 1, .scaleY = 1}];
+  [self stopMoving];
 }
 
 @end

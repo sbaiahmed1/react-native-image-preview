@@ -123,6 +123,7 @@ using namespace facebook::react;
 {
   // Not at once, because UIKit is in the middle of a layout, and its animation must not move what React lays out.
   [self updateContentSize:newBounds.size updateMode:EventQueue::UpdateMode::Asynchronous];
+  _controller.screenSize = newBounds.size;
   [_controller.viewer presenterDidResize];
 }
 

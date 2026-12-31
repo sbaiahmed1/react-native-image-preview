@@ -357,6 +357,7 @@ enum class RequestPhase {
 - (void)viewDidDisappear:(BOOL)animated
 {
   [super viewDidDisappear:animated];
+  self.screenSize = CGSizeZero;
   [self updateSoon];
 }
 

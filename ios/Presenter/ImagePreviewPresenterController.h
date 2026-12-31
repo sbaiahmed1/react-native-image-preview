@@ -37,6 +37,9 @@ NS_ASSUME_NONNULL_BEGIN
 // The size React has laid the content out for. After a turn of the screen it is the one from before until React answers.
 @property (nonatomic) CGSize contentSize;
 
+// The newest size that a layout pass of the view has brought. None before the first one since it went off the screen, also when it is back at the same size.
+@property (nonatomic) CGSize screenSize;
+
 // Whether the newest request still wants to be on the screen.
 @property (nonatomic, readonly, getter=isRequested) BOOL requested;
 

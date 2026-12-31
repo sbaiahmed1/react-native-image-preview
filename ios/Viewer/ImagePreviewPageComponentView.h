@@ -18,6 +18,12 @@ NS_ASSUME_NONNULL_BEGIN
 // Moves the content inside the page.
 - (void)applyBox:(const imagepreview::PageBox &)box;
 
+// Ends the animations of a turn, which would move a page that appears or a photo that is new in this view.
+- (void)stopMoving;
+
+// Gives what React has just laid out its last place. In a turn it would join the animation on its own, while the page moves it as a whole.
+- (void)settleContent;
+
 @end
 
 NS_ASSUME_NONNULL_END

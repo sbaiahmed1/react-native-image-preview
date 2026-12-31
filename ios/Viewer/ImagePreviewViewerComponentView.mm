@@ -16,6 +16,7 @@
 
 #include <imagepreview/ViewerCore.h>
 
+#include <cmath>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -318,12 +319,24 @@ static bool IsMoving(const imagepreview::ShellFrame &frame)
   for (NSUInteger i = 0; i < _pages.count; i++) {
     ImagePreviewPageComponentView *page = _pages[i];
     const auto *box = BoxOfPage(frame, mountedPages[i].index);
-    page.hidden = box == nullptr;
-    if (box != nullptr) {
+    // In a turn a page that appears beside the photo would be on the screen until the animation has ended.
+    BOOL shows = box != nullptr && (!page.hidden || std::abs(box->pageX) < bounds.size.width || !self.isInTurn);
+    if (shows) {
       page.frame = CGRectMake(box->pageX, 0, bounds.size.width, bounds.size.height);
       [page applyBox:*box];
+      if (page.hidden) {
+        // It has no place on the screen that an animation could start from.
+        [page stopMoving];
+      }
     }
+    page.hidden = !shows;
   }
+}
+
+// Whether UIKit still moves the viewer to its new size.
+- (BOOL)isInTurn
+{
+  return _isTurning || self.layer.animationKeys.count > 0;
 }
 
 - (void)updateClock
@@ -512,15 +525,16 @@ static bool IsMoving(const imagepreview::ShellFrame &frame)
 {
   UIView *superview = self.superview;
   UIView *screen = _presenter.viewIfLoaded;
-  // Off the screen it has no size yet, or the one from the last time.
-  if (screen.window == nil) {
+  // Not the bounds of the screen, because React Native can mount a commit between a new frame of UIKit and its layout pass.
+  CGRect all = {CGPointZero, _presenter.screenSize};
+  if (CGRectIsEmpty(all)) {
     return;
   }
   // Compared in the numbers of React, because the screen can turn again before React answers.
   CGRect frame = RCTCGRectFromRect(_layoutMetrics.frame);
   CGRect laidOut = [superview convertRect:frame toView:screen];
   if (CGRectEqualToRect(laidOut, CGRect{CGPointZero, _presenter.contentSize})) {
-    frame = [superview convertRect:screen.bounds fromView:screen];
+    frame = [superview convertRect:all fromView:screen];
   }
   self.center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
   self.bounds = CGRect{CGPointZero, frame.size};
@@ -671,7 +685,10 @@ static bool IsMoving(const imagepreview::ShellFrame &frame)
                withSurfaceTelemetry:(const SurfaceTelemetry &)surfaceTelemetry
 {
   const auto &backdropColor = [self viewerProps].backdropColor;
-  _backdrop.backgroundColor = backdropColor ? RCTUIColorFromSharedColor(backdropColor) : UIColor.blackColor;
+  UIColor *color = backdropColor ? RCTUIColorFromSharedColor(backdropColor) : UIColor.blackColor;
+  [UIView performWithoutAnimation:^{
+    self->_backdrop.backgroundColor = color;
+  }];
   // Beside a viewer that is smaller than the screen the next page would show.
   self.clipsToBounds = YES;
   [self findPresenter];
@@ -682,12 +699,26 @@ static bool IsMoving(const imagepreview::ShellFrame &frame)
   [self fillPresenter];
   // Only now, so that the engine never gets a size of React that the screen has left behind.
   _session->isMounting = false;
+  // The size of a turn can come with the commit itself, for example when there is no presenter.
+  _isTurning = UIView.inheritedAnimationDuration > 0 && _session->hasFrame &&
+      !CGSizeEqualToSize(self.bounds.size, _backdrop.bounds.size);
+  if (_isTurning) {
+    // The cancel draws, and this commit can have taken some of the pages away.
+    _pages = nil;
+    [_touches cancel];
+  }
   [self updateConfig];
   [self updateReduceMotion];
   [self updateViewport];
   [self syncPages];
+  if (UIView.inheritedAnimationDuration > 0) {
+    for (ImagePreviewPageComponentView *page in _pages) {
+      [page settleContent];
+    }
+  }
   [self openIfWanted];
   [self render];
+  _isTurning = NO;
 }
 
 @end
