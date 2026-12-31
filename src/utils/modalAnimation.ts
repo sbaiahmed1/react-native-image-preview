@@ -17,9 +17,8 @@ import {
   SlideOutLeft,
   SlideOutRight,
   SlideOutUp,
+  type EntryOrExitLayoutType,
 } from 'react-native-reanimated';
-
-type EntryOrExitLayoutType = typeof FadeIn;
 
 /**
  * Represents a fade-in animation class.

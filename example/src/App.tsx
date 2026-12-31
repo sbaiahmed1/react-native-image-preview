@@ -3,11 +3,21 @@ import { useState } from 'react';
 import { Button, StyleSheet, View } from 'react-native';
 import { PreviewModal } from 'react-native-image-preview-reanimated';
 
+import ViewerScreen from './ViewerScreen';
+
 export default function App() {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isViewerScreenOpen, setIsViewerScreenOpen] = useState(false);
+  if (isViewerScreenOpen) {
+    return <ViewerScreen onBack={() => setIsViewerScreenOpen(false)} />;
+  }
   return (
     <View style={styles.container}>
       <Button title={'Open Modal'} onPress={() => setIsModalOpen(true)} />
+      <Button
+        title="Native viewer"
+        onPress={() => setIsViewerScreenOpen(true)}
+      />
       <PreviewModal
         onCloseModal={() => {
           setIsModalOpen(false);
